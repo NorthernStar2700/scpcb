@@ -1,9 +1,14 @@
 Global BurntNote%
 
-Const MaxItemAmount% = 10
-Global ItemAmount%
-Dim Inventory.Items(MaxItemAmount + 1)
-Global InvSelect%, SelectedItem.Items
+Global PlayerInventory.Inventories = New Inventories
+PlayerInventory\Size = 10
+Function Inventory.Items(n%)
+	Return PlayerInventory\Items[n]
+End Function
+Function SetInventory(n%, it.Items)
+	PlayerInventory\Items[n] = it
+End Function
+Global SelectedItem.Items
 
 Global ClosestItem.Items
 
@@ -122,9 +127,9 @@ Function CreateItemTemplate.ItemTemplates(name$, group$, displayname$, objpath$,
 	
 End Function
 
-Function InitItemTemplatesFromFile(file$)
-	If FileType(file) <> 1 Then Return
+Const ITEMS_DATA_PATH$ = "Data\items.ini"
 
+Function InitItemTemplates(file$)
 	Local name$, group$, displayname$
 	Local model$, textureoverride$, textureflags%, anim%
 	Local invicon$, invicon2$
@@ -134,12 +139,10 @@ Function InitItemTemplatesFromFile(file$)
 	Local hasCustomColor%, r%, g%, b%
 	Local bodyregion.BodyRegions
 
-	Local f% = OpenFile(file)
-	While Not Eof(f)
-		Local l$ = Trim(ReadLine(f))
-		If l <> "" And Instr(l, "#") <> 1 And Instr(l, ";") <> 1 Then
-			Local splitterPos = Instr(l, "=")
-			If splitterPos = 0 And Instr(l, "[") = 1 Then
+	Local parse.ParsingStates = ParseIniBegin(file)
+	While ParseIniMove(parse)
+		Select parse\State
+			Case PARSE_SECTION
 				If name <> "" Then
 					Local itt.ItemTemplates = CreateItemTemplate(name, group, displayname, model, invicon, document, scale, textureoverride, invicon2, anim, textureflags)
 					If hasCustomColor Then
@@ -150,10 +153,7 @@ Function InitItemTemplatesFromFile(file$)
 					itt\bodyregion = bodyregion
 				EndIf
 
-				name = Trim(Mid(l, 2, Len(l) - 2))
-				If name = "" then
-					RuntimeErrorExt("Empty item name.")
-				EndIf
+				name = parse\Section
 				group = ""
 				displayname = ""
 				model = ""
@@ -168,38 +168,36 @@ Function InitItemTemplatesFromFile(file$)
 				scale = 1.0
 				hasCustomColor = False
 				bodyregion = Null
-			Else
-				If splitterPos = 0 Then Continue
-				Local key$ = Trim(Left(l, splitterPos - 1))
-				Local value$ = Trim(Right(l, Len(l) - splitterPos))
-				Select key
+
+			Case PARSE_KEY_VALUE
+				Select parse\Key
 					Case "group"
-						group = value
+						group = parse\Value
 					Case "display name"
-						displayname = value
+						displayname = parse\Value
 					Case "model"
-						model = value
+						model = parse\Value
 					Case "invicon"
-						invicon = value
+						invicon = parse\Value
 					Case "document"
-						document = value
+						document = parse\Value
 					Case "scale"
-						scale = Float(value)
+						scale = Float(parse\Value)
 					Case "texture override"
-						textureoverride = value
+						textureoverride = parse\Value
 					Case "invicon2"
-						invicon2 = value
+						invicon2 = parse\Value
 					Case "anim"
-						anim = Int(value)
+						anim = Int(parse\Value)
 					Case "texture flags"
-						textureflags = Int(value)
+						textureflags = Int(parse\Value)
 					Case "sound"
-						If value = "" Lor value = "0" Then
+						If parse\Value = "" Lor parse\Value = "0" Then
 							sound = 0
 						Else
-							sound = Int(value)
+							sound = Int(parse\Value)
 							If sound = 0 Then
-								customSoundPath = Lower(value)
+								customSoundPath = Lower(parse\Value)
 								For itt2.ItemTemplates = Each ItemTemplates
 									If itt2\customSoundPath = customSoundPath Then
 										sound = itt2\sound
@@ -211,48 +209,18 @@ Function InitItemTemplatesFromFile(file$)
 						EndIf
 					Case "color"
 						hasCustomColor = True
-						r = Int(Piece(value,1,","))
-						g = Int(Piece(value,2,","))
-						b = Int(Piece(value,3,","))
+						r = Int(Piece(parse\Value,1,","))
+						g = Int(Piece(parse\Value,2,","))
+						b = Int(Piece(parse\Value,3,","))
 					Case "body region"
-						bodyregion = FindBodyRegion(value)
-						If bodyregion = Null Then RuntimeErrorExt("Unknown body region "+Chr(34)+value+Chr(34)+" in item "+Chr(34)+name+Chr(34)+".")
+						bodyregion = FindBodyRegion(parse\Value)
+						If bodyregion = Null Then RuntimeErrorExt("Unknown body region "+Chr(34)+parse\Value+Chr(34)+" in item "+Chr(34)+name+Chr(34)+".")
 					Default
-						RuntimeErrorExt("Unknown key "+Chr(34)+key+Chr(34)+" in item "+Chr(34)+name+Chr(34)+".")
+						RuntimeErrorExt("Unknown key "+Chr(34)+parse\Key+Chr(34)+" in item "+Chr(34)+name+Chr(34)+".")
 				End Select
-			EndIf
-		EndIf
+		End Select
 	Wend
-	CloseFile(f)
-	
-	If name <> "" Then
-		itt.ItemTemplates = CreateItemTemplate(name, group, displayname, model, invicon, document, scale, textureoverride, invicon2, anim, textureflags)
-		If hasCustomColor Then
-			EntityColor(itt\obj, r, g, b)
-		EndIf
-		itt\sound = sound
-		itt\customSoundPath = customSoundPath
-		itt\bodyregion = bodyregion
-	EndIf
-
-End Function
-
-Const ITEMS_DATA_PATH$ = "Data\items.ini"
-
-Function InitItemTemplates()
-	InitBodyRegions()
-
-	Local hasOverride%
-	For m.ActiveMods = Each ActiveMods
-		Local modPath$ = m\Path + ITEMS_DATA_PATH
-		InitItemTemplatesFromFile(modPath)
-		If FileType(modPath + ".OVERRIDE") = 1 Then
-			hasOverride = True
-			Exit
-		EndIf
-	Next
-
-	If Not hasOverride Then InitItemTemplatesFromFile(ITEMS_DATA_PATH)
+	ParseIniEnd(parse)
 
 	Local it.ItemTemplates,it2.ItemTemplates
 	For it = Each ItemTemplates
@@ -279,8 +247,9 @@ Function FindItemTemplate.ItemTemplates(name$)
 	Next
 End Function
 
+Const MAX_INVENTORY_SLOTS% = 20
 Type Inventories
-	Field Items.Items[20]
+	Field Items.Items[MAX_INVENTORY_SLOTS]
 	Field Size%
 End Type
 
@@ -484,11 +453,10 @@ Function RemoveItem(i.Items, inGame%=True, recurseInventory%=True)
 	FreeEntity(i\model) : FreeEntity(i\collider) : i\collider = 0
 	
 	If i\Picked<>0 And inGame Then
-		For n% = 0 To MaxItemAmount - 1
+		For n% = 0 To PlayerInventory\Size - 1
 			If Inventory(n) = i
 				DebugLog "Removed "+i\itemtemplate\name+" from slot "+n
-				Inventory(n) = Null
-				ItemAmount = ItemAmount-1
+				SetInventory(n, Null)
 				Exit
 			EndIf
 		Next
@@ -701,7 +669,7 @@ Function UpdateItems()
 				EndIf
 			Case "chocolate"
 				If i\state > 0 Then
-					CurrStepSFX = 1
+					CurrStepSFX = PDSteps
 
 					If i\state > 35 * 15 Then
 						CrouchState = (i\state - 35 * 15) / (35 * 15)
@@ -727,7 +695,7 @@ Function UpdateItems()
 					ElseIf i\state > 70 * 15 Then
 						RemoveItem(i)
 						Local bonesInInv% = 0
-						For j = 0 To MaxItemAmount - 1
+						For j = 0 To PlayerInventory\Size - 1
 							it.Items = Inventory(j)
 							If it <> Null And it\itemtemplate\name = "bone" Then
 								bonesInInv = bonesInInv + 1
@@ -837,26 +805,71 @@ Function UpdateItems()
 				; Mask 2: Inversed direction (1:1)
 				; Mask 4: Infinite playback (fine)
 				; Mask 8: Sped-up playback (very fine)
-				If i <> SelectedItem Then i\state2 = 0
+				If (i\state And 8) <> 0 Then
+					i\state2 = Max(1, (Sqr(i\state2) + FPSfactor / 3000) ^ 2)
+					If i\state2 > 3 And Rand(Max(1, (7000 - (i\state2 - 3) * 7000) / FPSfactor)) = 1 Then
+						Local snd% = LoadTempSound("SFX\General\Glassbreak.ogg")
+						Local d.Decals
+						If i\Picked Then
+							d = CreateDecal(0, EntityX(Collider), EntityY(Collider) - 0.29, EntityZ(Collider), 90, Rand(360), 0)
+							Local em.Emitter = SetEmitter(Camera, ParticleEffect[1], True)
+							RotateEntity(em\owner, 0, EntityYaw(Camera), 0)
+							MoveEntity(em\owner, 0, 0, 0.1)
+							PlaySound_Strict(snd)
+							PlaySound_Strict(DamageSFX(2))
+							If KillTimer >= 0 Then
+								If SelectedItem = i Then
+									DeathMSG = I_Loc\DeathMessage_Musicbox
+									Kill() : KillAnim = 0
+								Else
+									DeathMSG = I_Loc\DeathMessage_Musicbox
+									Injuries = Injuries + 2
+									If Injuries > 4 Then
+										Kill()
+									EndIf
+								EndIf
+							EndIf
+							CameraShake = CameraShake + 5
+						Else
+							d = CreateDecal(0, EntityX(i\collider, True), EntityY(i\collider, True) - 0.002, EntityZ(i\collider, True), 90, Rand(360), 0)
+							SetEmitter(i\collider, ParticleEffect[1], True)
+							PlaySound2(snd, Camera, d\obj)
+							Local dist# = EntityDistance(i\collider, Collider)
+							If dist < 2.5 And EntityVisible(i\collider, Collider) Then
+								Local strength# = 1 - dist / 2.5
+								UpdateChannelVolumeWithSubtitles(PlaySound_Strict(DamageSFX(2)), strength)
+								If KillTimer >= 0 Then
+									DeathMSG = I_Loc\DeathMessage_Musicbox
+									Injuries = Injuries + strength
+									If Injuries > 4 Then
+										KillFallAwayFrom(i\collider)
+									EndIf
+								EndIf
+								CameraShake = CameraShake + strength * 3
+							EndIf
+						EndIf
+						d\Size = 0.3 : ScaleSprite(d\obj, d\Size, d\Size)
+						MusicBoxPitch = 0
+						RemoveItem(i)
+						Continue
+					EndIf
+				Else If i <> SelectedItem Then
+					i\state2 = 0
+				EndIf
 				If SelectedItem = Null Lor SelectedItem\itemtemplate\name <> "musicbox" Then MusicBoxPitch = 0 : MusicBoxHandleAngle = MusicBoxNextKey * 120
-				If i = SelectedItem Then
-				Else If (i\state And 4) <> 0 Then
-					SetAnimTime(i\model, 4 + ((60 + AnimTime(i\model) - 4 + (1 - (i\state And 2)) * FPSfactor / 4 * (1 + 9 * (i\state And 8))) Mod 60))
+				If i = SelectedItem Then ; Managed by SelectedItem update.
+				Else If i <> SelectedItem And (i\state And 4) <> 0 Then
+					SetAnimTime(i\model, 5 + ((118 + AnimTime(i\model) - 5 + (1 - (i\state And 2)) * FPSfactor / 4 * (1 + ((i\state And 8) <> 0) * (i\state2 ^ 2 - 1))) Mod 59))
+					ResumeChannel(i\SoundChn)
 					If MusicBoxSFX = 0 Then
 						MusicBoxSFX = LoadSound_Strict("SFX\Christmas\musicbox.ogg")
 					EndIf
-					If i\Picked Then
-						If ChannelPlaying(i\SoundChn) Then
-							PauseChannel(i\SoundChn)
-						EndIf
+					i\SoundChn = LoopSound2(MusicBoxSFX, i\SoundChn, Camera, i\collider, 4)
+					If i\Picked Then ChannelPan(i\SoundChn, 0) : ChannelVolume(i\SoundChn, SFXVolume * 0.8)
+					If i\state And 8 Then
+						ChannelPitch(i\SoundChn, i\state2 * MusicBoxDefaultPitch)
 					Else
-						ResumeChannel(i\SoundChn)
-						i\SoundChn = LoopSound2(MusicBoxSFX, i\SoundChn, Camera, i\collider, 4)
-						If i\state And 8 Then
-							ChannelPitch(i\SoundChn, 100000)
-						Else
-							ChannelPitch(i\SoundChn, 44100)
-						EndIf
+						ChannelPitch(i\SoundChn, MusicBoxDefaultPitch)
 					EndIf
 				Else If ChannelPlaying(i\SoundChn) Then
 					PauseChannel(i\SoundChn)
@@ -885,7 +898,7 @@ Function PickItem(item.Items)
 	Local canpickitem = True
 	Local fullINV% = True
 	
-	For n% = 0 To MaxItemAmount - 1
+	For n% = 0 To PlayerInventory\Size - 1
 		If Inventory(n)=Null
 			fullINV = False
 			Exit
@@ -900,7 +913,7 @@ Function PickItem(item.Items)
 	
 	CatchErrors("Uncaught (PickItem)")
 	If (Not fullINV) Then
-		For n% = 0 To MaxItemAmount - 1
+		For n% = 0 To PlayerInventory\Size - 1
 			If Inventory(n) = Null Then
 				Select item\itemtemplate\name
 					Case "scp1123"
@@ -1044,9 +1057,7 @@ Function PickItem(item.Items)
 					Next
 				EndIf
 
-				ItemAmount = ItemAmount + 1
-				
-				Inventory(n) = item
+				SetInventory(n, item)
 				HideEntity(item\collider)
 				Exit
 			EndIf
@@ -1075,7 +1086,7 @@ Function SliceOffHands()
 	CameraShake = 3
 	LostHands = True
 	If Wearing714 Then
-		For n% = 0 To MaxItemAmount-1
+		For n% = 0 To PlayerInventory\Size-1
 			If Inventory(n) <> Null And Inventory(n)\itemtemplate\name = "scp714" And Inventory(n)\Picked = 2 Then
 				Local it.Items = Inventory(n)
 				DropItem(it)
@@ -1119,9 +1130,9 @@ Function DropItem(item.Items,playdropsound%=True)
 			EndIf
 		Next
 	Else
-		For z% = 0 To MaxItemAmount - 1
+		For z% = 0 To PlayerInventory\Size - 1
 			If Inventory(z) = item Then
-				Inventory(z) = Null
+				SetInventory(z, Null)
 				Exit
 			EndIf
 		Next
@@ -1265,8 +1276,16 @@ Function FindItemByGroup.Items(group$)
 	Return Null
 End Function
 
+Function CountItems%(inv.Inventories)
+	Local count% = 0
+	For i%=0 To inv\Size-1
+		If inv\Items[i] <> Null Then count = count + 1
+	Next
+	Return count
+End Function
+
 Function PlayerHasItem%(name$)
-	For n%=0 To MaxItemAmount-1
+	For n%=0 To PlayerInventory\Size-1
 		If Inventory(n) = Null Then Continue
 		If Inventory(n)\itemtemplate\name = name Then Return True
 		If Inventory(n)\Inventory <> Null Then
@@ -1280,7 +1299,7 @@ Function PlayerHasItem%(name$)
 End Function
 
 Function PlayerHasItemFromGroup%(group$)
-	For n%=0 To MaxItemAmount-1
+	For n%=0 To PlayerInventory\Size-1
 		If Inventory(n) = Null Then Continue
 		If Inventory(n)\itemtemplate\group = group Then Return True
 		If Inventory(n)\Inventory <> Null Then

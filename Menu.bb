@@ -246,7 +246,7 @@ Function UpdateMainMenu()
 
 		If DrawButton(x, y, width, height, I_Loc\Menu_QuitUpper) Then
 			StopChannel(CurrMusicStream)
-			End
+			IsRunning = False
 		EndIf
 		
 	Else
@@ -459,7 +459,8 @@ Function UpdateMainMenu()
 
 					LoadEntities()
 					LoadAllSounds()
-					InitRoomTemplates()
+					FreeRoomTemplates()
+					InitRoomTemplates(ROOMS_DATA_PATH)
 					InitNewGame()
 					MainMenuOpen = False
 					FlushKeys()
@@ -533,14 +534,14 @@ Function UpdateMainMenu()
 					Text (x + 20 * MenuScale, y + 20 * MenuScale, I_Loc\LoadGame_Nosaved)
 				Else
 					x = x + 20 * MenuScale
-					y = y + 20 * MenuScale
+					y = y + 20 * MenuScale + (EntriesPerPage - 1) * Int(80 * MenuScale)
 					
-					For i% = (1+(EntriesPerPage*CurrLoadGamePage)) To EntriesPerPage+(EntriesPerPage*CurrLoadGamePage)
+					For i% = EntriesPerPage+(EntriesPerPage*CurrLoadGamePage) To (1+(EntriesPerPage*CurrLoadGamePage)) Step -1
 						If i <= VisibleSaveAmount Then
 							Local SaveIdx% = VisibleSaveIndex(i - 1)
 							DrawFrame(x,y,540* MenuScale, 70* MenuScale)
 							
-							If SaveGameVersion(SaveIdx) <> CompatibleNumber Then
+							If (Not IsSaveVersionCompatible(SaveGameVersion(SaveIdx))) Then
 								Color 255,0,0
 							Else
 								Color 255,255,255
@@ -551,7 +552,7 @@ Function UpdateMainMenu()
 							Text(x + 20 * MenuScale, y + (10+36) * MenuScale, SaveGameVersion(SaveIdx) + RSet(FormatDuration(SaveGamePlayTime(SaveIdx), False), 21 - Len(SaveGameVersion(SaveIdx))))
 							
 							If SaveMSG = "" Then
-								If SaveGameVersion(SaveIdx) <> CompatibleNumber Then
+								If (Not IsSaveVersionCompatible(SaveGameVersion(SaveIdx))) Then
 									DrawFrame(x + 300 * MenuScale, y + 20 * MenuScale, 100 * MenuScale, 30 * MenuScale)
 									Color(255, 0, 0)
 									Text(x + 350 * MenuScale, y + 35 * MenuScale, I_Loc\LoadGame_Load, True, True)
@@ -559,8 +560,9 @@ Function UpdateMainMenu()
 									If DrawButton(x + 300 * MenuScale, y + 20 * MenuScale, 100 * MenuScale, 30 * MenuScale, I_Loc\LoadGame_Load, False) Then
 										LoadEntities()
 										LoadAllSounds()
-										InitRoomTemplates()
-										LoadGame(SaveGames(SaveIdx))
+										FreeRoomTemplates()
+										InitRoomTemplates(ROOMS_DATA_PATH)
+										LoadGame(SaveGames(SaveIdx), False)
 										CurrSave = SaveGames(SaveIdx)
 										InitLoadGame()
 										MainMenuOpen = False
@@ -573,9 +575,13 @@ Function UpdateMainMenu()
 									DebugLog SaveMSG
 									Exit
 								EndIf
+
+								If (Not IsSaveVersionCompatible(SaveGameVersion(SaveIdx))) And MouseOn(x + 300 * MenuScale, y + 20 * MenuScale, 100 * MenuScale, 30 * MenuScale) Then
+									DrawFramedRowText(Format(I_Loc\LoadGame_Version, SaveGameVersion(SaveIdx)), MouseX(), MouseY(), 400 * MenuScale)
+								EndIf
 							Else
 								DrawFrame(x + 300 * MenuScale, y + 20 * MenuScale, 100 * MenuScale, 30 * MenuScale)
-								If SaveGameVersion(SaveIdx) <> CompatibleNumber Then
+								If (Not IsSaveVersionCompatible(SaveGameVersion(SaveIdx))) Then
 									Color(255, 0, 0)
 								Else
 									Color(100, 100, 100)
@@ -586,11 +592,8 @@ Function UpdateMainMenu()
 								Color(100, 100, 100)
 								Text(x + 470 * MenuScale, y + 35 * MenuScale, I_Loc\LoadGame_Delete, True, True)
 							EndIf
-							
-							y = y + 80 * MenuScale
-						Else
-							Exit
 						EndIf
+						y = y - 80 * MenuScale
 					Next
 					
 					If SaveMSG <> ""
@@ -1843,7 +1846,7 @@ Type LoadingScreens
 	Field title$
 	Field alignx%, aligny%
 	Field disablebackground%
-	Field txt$[5], txtamount%
+	Field txt$[5]
 	; Inclusive prefix sum
 	Field txtDelay%[5], totalTxtDelay%
 End Type
@@ -1851,73 +1854,64 @@ End Type
 Const LOADING_SCREENS_DATA_PATH$ = "Loadingscreens\loadingscreens.ini"
 Global LoadingScreenTimePerCharacter%, LoadingScreenStartTime%
 
-Function InitLoadingScreens()
+Function FreeLoadingScreens()
 	Delete Each LoadingScreens
-	LoadingScreenTimePerCharacter% = GetOptionInt("general", "loading screen cycle per char ms")
-	Local hasOverride%
-	For m.ActiveMods = Each ActiveMods
-		Local modPath$ = m\Path + LOADING_SCREENS_DATA_PATH
-		If FileType(modPath) = 1 Then
-			LoadLoadingScreens(modPath)
-			If FileType(modPath + ".OVERRIDE") = 1 Then
-				hasOverride = True
-				Exit
-			EndIf
-		EndIf
-	Next
-	If Not hasOverride Then LoadLoadingScreens(LOADING_SCREENS_DATA_PATH)
+	LoadingScreenAmount = 0
 End Function
 
-Function LoadLoadingScreens(file$)
-	Local TemporaryString$, i%
+Function InitLoadingScreens(file$)
+	LoadingScreenTimePerCharacter% = GetOptionInt("general", "loading screen cycle per char ms")
+
 	Local ls.LoadingScreens
 	
-	Local f = OpenFile(file)
-	
-	While Not Eof(f)
-		TemporaryString = Trim(ReadLine(f))
-		If Left(TemporaryString,1) = "[" Then
-			TemporaryString = Mid(TemporaryString, 2, Len(TemporaryString) - 2)
-			
-			ls.LoadingScreens = New LoadingScreens
-			LoadingScreenAmount=LoadingScreenAmount+1
-			ls\ID = LoadingScreenAmount
-			
-			ls\title = TemporaryString
-			ls\imgpath = GetINIString(file, TemporaryString, "image path")
-			
-			ls\totalTxtDelay = 0
-			For i = 0 To 4
-				ls\txt[i] = GetINIString(file, TemporaryString, "text"+(i+1))
-				ls\totalTxtDelay = ls\totalTxtDelay + Len(ls\txt[i]) * LoadingScreenTimePerCharacter
-				ls\txtDelay[i] = ls\totalTxtDelay
-				If ls\txt[i]<> "" Then ls\txtamount=ls\txtamount+1
-			Next
-			
-			ls\disablebackground = GetINIInt(file, TemporaryString, "disablebackground")
-			
-			Select Lower(GetINIString(file, TemporaryString, "align x"))
-				Case "left"
-					ls\alignx = -1
-				Case "middle", "center"
-					ls\alignx = 0
-				Case "right" 
-					ls\alignx = 1
-			End Select 
-			
-			Select Lower(GetINIString(file, TemporaryString, "align y"))
-				Case "top", "up"
-					ls\aligny = -1
-				Case "middle", "center"
-					ls\aligny = 0
-				Case "bottom", "down"
-					ls\aligny = 1
-			End Select 			
-			
-		EndIf
+	Local parse.ParsingStates = ParseIniBegin(file, False)
+	While ParseIniMove(parse)
+		Select parse\State
+			Case PARSE_SECTION
+				ls = New LoadingScreens
+				LoadingScreenAmount = LoadingScreenAmount + 1
+				ls\ID = LoadingScreenAmount
+				ls\title = parse\Section
+
+			Case PARSE_KEY_VALUE
+				Select Lower(parse\Key)
+					Case "image path"
+						ls\imgpath = parse\Value
+					Case "text1", "text2", "text3", "text4", "text5"
+						Local i% = Int(Right(parse\Key, 1)) - 1
+						ls\txt[i] = parse\Value
+					Case "disablebackground"
+						ls\disablebackground = ParseINIInt(parse\Value)
+					Case "align x"
+						Select Lower(parse\Value)
+							Case "left"
+								ls\alignx = -1
+							Case "middle", "center"
+								ls\alignx = 0
+							Case "right"
+								ls\alignx = 1
+						End Select
+					Case "align y"
+						Select Lower(parse\Value)
+							Case "top", "up"
+								ls\aligny = -1
+							Case "middle", "center"
+								ls\aligny = 0
+							Case "bottom", "down"
+								ls\aligny = 1
+						End Select
+				End Select
+		End Select
 	Wend
-	
-	CloseFile f
+	ParseIniEnd(parse)
+
+	For ls = Each LoadingScreens
+		ls\totalTxtDelay = 0
+		For i = 0 To 4
+			ls\totalTxtDelay = ls\totalTxtDelay + Len(ls\txt[i]) * LoadingScreenTimePerCharacter
+			ls\txtDelay[i] = ls\totalTxtDelay
+		Next
+	Next
 End Function
 
 Global LoadingScreenCHN% = 0

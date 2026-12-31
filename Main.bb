@@ -1,6 +1,5 @@
-Const VersionNumber$ = "1.3.12.9"
-;Only change this if the version given isn't working with the current build version - ENDSHN
-Const CompatibleNumber$ = "1.3.12.9"
+Const VersionNumber$ = "1.3.12.9.1"
+Const OldestSupportedVersion$ = "1.3.12.7.1"
 
 InitErrorMsgs(11, True)
 SetErrorMsg(0, "An error occured in SCP - Containment Breach v" + VersionNumber)
@@ -93,6 +92,7 @@ Function GetCLIString$(name$, def$="")
 End Function
 
 Include "Blitz_File_FileName.bb"
+Include "IniParser.bb"
 
 Include "DevilParticleSystem.bb"
 
@@ -208,10 +208,6 @@ Include "Localization.bb"
 Global I_Loc.LocalizationTable
 If I_Loc <> Null Then Delete I_Loc ; Happens on reload
 I_Loc = New LocalizationTable
-For m.ActiveMods = Each ActiveMods
-	Local modPath$ = m\Path + StringsFile
-	If FileType(modPath) = 1 Then LoadLocalization(I_Loc, modPath)
-Next
 LoadLocalization(I_Loc, StringsFile)
 
 
@@ -393,7 +389,8 @@ Global CursorIMG% = LoadImage_Strict("GFX\cursor.png", 1.0)
 
 Global SelectedLoadingScreen.LoadingScreens, LoadingScreenAmount% = 0, LoadingScreenText%
 Global LoadingBack% = LoadImage_Strict("Loadingscreens\loadingback.jpg", MenuScale)
-InitLoadingScreens()
+FreeLoadingScreens()
+InitLoadingScreens(LOADING_SCREENS_DATA_PATH)
 
 Font1% = LoadFont_Strict("GFX\font\cour\Courier New.ttf", Int(19 * MenuScale))
 Font2% = LoadFont_Strict("GFX\font\cour\Courier New.ttf", Int(52 * MenuScale))
@@ -1014,10 +1011,6 @@ Global CoughCHN%, VomitCHN%
 
 Global MachineSFX% 
 Global ApacheSFX
-Global CurrStepSFX
-Dim StepSFX%(5, 2, 8) ;(normal/metal, walk/run, id)
-
-Dim Step2SFX(6)
 
 Global MusicBoxSFX%
 
@@ -1094,12 +1087,13 @@ NavImages(4) = LoadImageHUDScaled("GFX\navigator\batterymeter.png")
 
 Global NavBG%
 
-Global MusicBox%, MusicBoxHandle%, MusicBoxTree%
+Global MusicBox% = 0, MusicBoxHandle%, MusicBoxTree%
 
 Global MusicBoxNextKey% = 0
 Global MusicBoxHandleAngle#
 Global MusicBoxSpinProgress# = 0
 Global MusicBoxPitch# = 0
+Const MusicBoxDefaultPitch% = 44100
 
 Global LightConeModel
 
@@ -1502,7 +1496,7 @@ Function UpdateDoors()
 							MoveEntity(d\obj, Sin(d\openstate) * -FPSfactor / 180.0, 0, 0)
 							If d\obj2 <> 0 Then MoveEntity(d\obj2, Sin(d\openstate) * FPSfactor / 180.0, 0, 0)
 							If ParticleAmount=2 And d\openstate < 15 And d\openstate+FPSfactor => 15
-								Local particles% = SetEmitter(d\frameobj, ParticleEffect[2])
+								Local particles% = SetEmitter(d\frameobj, ParticleEffect[2])\ent
 								EntityOrder(particles, -1)
 							EndIf
 						Case 2
@@ -1778,6 +1772,8 @@ End Function
 
 DrawLoading(40,True)
 
+Include "Footsteps.bb"
+
 Global DebugMapGen% = GetOptionInt("debug", "show map gen")
 Global DebugForestGen% = GetOptionInt("debug", "show forest gen")
 
@@ -1824,13 +1820,13 @@ Function CreateEvent.Events(eventname$, roomname$, id%, prob# = 0.0)
 					If e2\room = r Then temp = True : Exit
 				Next
 				
-				i=i+1
 				If i >= id And temp = False Then
 					e.Events = New Events
 					e\EventName = eventname					
 					e\room = r
 					Return e
 				End If
+				i=i+1
 			EndIf
 		Next
 	Else
@@ -1879,19 +1875,19 @@ Function InitEvents()
 	;096 spawns in the first (and last) lockroom2
 	CreateEvent("lockroom096", "lockroom2", 0)
 	
-	CreateEvent("endroom106", "endroom", Rand(0,1))
+	CreateEvent("endroom106", "endroom", 0)
 	
 	CreateEvent("room2poffices2", "room2poffices2", 0)
 	
 	CreateEvent("room2fan", "room2_2", 0, 1.0)
 	
 	CreateEvent("room2elevator2", "room2elevator", 0)
-	CreateEvent("room2elevator", "room2elevator", Rand(1,2))
+	CreateEvent("room2elevator", "room2elevator", Rand(0,1))
 	
 	CreateEvent("room3storage", "room3storage", 0, 0)
 	
 	CreateEvent("tunnel2smoke", "tunnel2", 0, 0.2)
-	CreateEvent("tunnel2", "tunnel2", Rand(0,2), 0)
+	CreateEvent("tunnel2", "tunnel2", Rand(-1,1), 0)
 	CreateEvent("tunnel2", "tunnel2", 0, (0.2*SelectedDifficulty\aggressiveNPCs))
 	
 	;173 appears in half of the "room2doors" -rooms
@@ -1905,7 +1901,7 @@ Function InitEvents()
 	CreateEvent("room2cafeteria", "room2cafeteria", 0)	
 	
 	CreateEvent("room3pitduck", "room3pit", 0)
-	CreateEvent("room3pit1048", "room3pit", 1)
+	CreateEvent("room3pit1048", "room3pit", 0)
 	
 	;the event that causes the door to open by itself in room2offices3
 	CreateEvent("room2offices3", "room2offices3", 0, 1.0)	
@@ -1923,9 +1919,9 @@ Function InitEvents()
 	If Rand(5)<5 Then 
 		Select Rand(3)
 			Case 1
-				CreateEvent("682roar", "tunnel", Rand(0,2), 0)	
+				CreateEvent("682roar", "tunnel", Rand(-1,1), 0)	
 			Case 2
-				CreateEvent("682roar", "room3pit", Rand(0,2), 0)		
+				CreateEvent("682roar", "room3pit", Rand(-1,1), 0)		
 			Case 3
 				;CreateEvent("682roar", "room2offices", 0, 0)
 				CreateEvent("682roar", "room2z3", 0, 0)
@@ -1951,13 +1947,13 @@ Function InitEvents()
 	CreateEvent("room3door", "room3tunnel", 0, 0.1)	
 	
 	If Rand(2)=1 Then
-		CreateEvent("106victim", "room3", Rand(1,2))
-		CreateEvent("106sinkhole", "room3_2", Rand(2,3))
+		CreateEvent("106victim", "room3", Rand(0,1))
+		CreateEvent("106sinkhole", "room3_2", Rand(1,2))
 	Else
-		CreateEvent("106victim", "room3_2", Rand(1,2))
-		CreateEvent("106sinkhole", "room3", Rand(2,3))
+		CreateEvent("106victim", "room3_2", Rand(0,1))
+		CreateEvent("106sinkhole", "room3", Rand(1,2))
 	EndIf
-	CreateEvent("106sinkhole", "room4", Rand(1,2))
+	CreateEvent("106sinkhole", "room4", Rand(0,1))
 	
 	CreateEvent("room079", "room079", 0, 0)	
 	
@@ -1976,9 +1972,9 @@ Function InitEvents()
 	CreateEvent("914", "914", 0, 0)
 	
 	CreateEvent("buttghost", "room2toilets", 0, 0)
-	CreateEvent("toiletguard", "room2toilets", 1, 0)
+	CreateEvent("toiletguard", "room2toilets", 0, 0)
 	
-	CreateEvent("room2pipes106", "room2pipes", Rand(0, 3)) 
+	CreateEvent("room2pipes106", "room2pipes", Rand(-1, 2)) 
 	
 	CreateEvent("room2pit", "room2pit", 0, 0.4 + (0.4*SelectedDifficulty\aggressiveNPCs))
 	
@@ -2015,7 +2011,7 @@ Function InitEvents()
 	CreateEvent("room2shaft","room2shaft",0)
 	CreateEvent("room1lifts","room1lifts",0)
 	
-	CreateEvent("room2gw_b","room2gw_b",Rand(0,1))
+	CreateEvent("room2gw_b","room2gw_b",0)
 	
 	CreateEvent("096spawn","room4pit",0,0.6+(0.2*SelectedDifficulty\aggressiveNPCs))
 	CreateEvent("096spawn","room3pit",0,0.6+(0.2*SelectedDifficulty\aggressiveNPCs))
@@ -2322,6 +2318,7 @@ While IsRunning
 			
 			CanSave% = True
 			If LostHands Then CanSave = False
+			If ExplosionTimer > 0 Then CanSave = False
 			UpdateDeafPlayer()
 			UpdateEmitters()
 			MouseLook()
@@ -2643,7 +2640,7 @@ While IsRunning
 			If HUDenabled Lor HUDenabledLegacy Then
 				;If temp = True -> move the message below
 				Local temp% = False
-				If (Not InvOpen And OtherOpen = Null) Then
+				If (Not InvOpen) And OtherOpen = Null Then
 					If SelectedItem <> Null
 						If SelectedItem\itemtemplate\group = "paper" Or SelectedItem\itemtemplate\name = "oldpaper"
 							temp% = True
@@ -3233,7 +3230,7 @@ Function DrawEnding()
 					Next
 					
 					; Halloween event docs should not count here.
-					Local docamount=-2, docsfound=0
+					Local docamount=-4, docsfound=0
 					For itt.ItemTemplates = Each ItemTemplates
 						If itt\group = "paper" Then
 							docamount=docamount+1
@@ -3472,7 +3469,6 @@ Function DrawCredits()
         NullGame(False)
         StopStream_Strict(MusicCHN)
         ShouldPlay = 21
-        MenuOpen = False
         MainMenuOpen = True
         MainMenuTab = 0
 		PrevSave = ""
@@ -3554,7 +3550,7 @@ Function MovePlayer()
 		EndIf
 	EndIf
 	
-	For i = 0 To MaxItemAmount-1
+	For i = 0 To PlayerInventory\Size-1
 		If Inventory(i)<>Null Then
 			If Inventory(i)\itemtemplate\name = "finevest" Then
 				Stamina = Min(Stamina, 60)
@@ -3575,7 +3571,9 @@ Function MovePlayer()
 	Else
 		CrouchState = CurveValue(Crouch, CrouchState, 10.0)
 	EndIf
-	
+
+	Local musicBoxSpeedFactor# = Max(1, Sqr(MusicBoxPitch) * 1.25)
+
 	If (Not NoClip) Then
 		If ForceMove > 0 Lor Playable And (MoveX <> 0 Lor MoveZ <> 0) Then
 			If Crouch = 0 And (KeyDown(KEY_SPRINT)) And Stamina > 0.0 And (Not IsZombie) Then
@@ -3601,39 +3599,10 @@ Function MovePlayer()
 			EndIf
 			
 			temp# = (Shake Mod 360)
-			Local tempchn%
-			If (Not UnableToMove%) Then Shake# = (Shake + FPSfactor * Min(Sprint, 1.5) * 7) Mod 720
+			If (Not UnableToMove%) Then Shake# = (Shake + FPSfactor * Min(Sprint, 1.5) * 7 * Sqr(musicBoxSpeedFactor)) Mod 720
 			If temp < 180 And (Shake Mod 360) >= 180 And KillTimer>=0 And FallTimer >= 0 Then
-				PlayerStepped = True
-				If CurrStepSFX=0 Then
-					temp = GetStepSound(Collider)
-					
-					If Sprint = 1.0 Then
-						PlayerSoundVolume = Max(2.5-(Crouch*0.6),PlayerSoundVolume)
-						tempchn% = PlaySound_Strict(StepSFX(temp, 0, Rand(0, 7)))
-					Else
-						PlayerSoundVolume = Max(4.0,PlayerSoundVolume)
-						tempchn% = PlaySound_Strict(StepSFX(temp, 1, Rand(0, 7)))
-					End If
-				ElseIf CurrStepSFX=1
-					tempchn% = PlaySound_Strict(Step2SFX(Rand(0, 2)))
-				ElseIf CurrStepSFX=2
-					tempchn% = PlaySound_Strict(Step2SFX(Rand(3,5)))
-					If Sprint = 1.0 Then
-						PlayerSoundVolume = Max(2.5-(Crouch*0.6),PlayerSoundVolume)
-					Else
-						PlayerSoundVolume = Max(4.0,PlayerSoundVolume)
-					End If
-				ElseIf CurrStepSFX=3
-					If Sprint = 1.0 Then
-						PlayerSoundVolume = Max(2.5-(Crouch*0.6),PlayerSoundVolume)
-						tempchn% = PlaySound_Strict(StepSFX(0, 0, Rand(0, 7)))
-					Else
-						PlayerSoundVolume = Max(4.0,PlayerSoundVolume)
-						tempchn% = PlaySound_Strict(StepSFX(0, 1, Rand(0, 7)))
-					End If
-				EndIf
-				If tempchn <> 0 Then ChannelVolume tempchn, (1.0-(Crouch*0.6))*SFXVolume#
+    			PlayerStepped = True
+				PlayFootstep(Sprint, Crouch)
 			EndIf	
 		EndIf
 	Else ;noclip on
@@ -3647,6 +3616,7 @@ Function MovePlayer()
 	If KeyHit(KEY_CROUCH) And Playable Then Crouch = (Not Crouch)
 	
 	Local temp2# = (Speed * Sprint) / (1.0+CrouchState)
+	temp2 = temp2 * musicBoxSpeedFactor
 	
 	If NoClip Then 
 		Shake = 0
@@ -3737,15 +3707,7 @@ Function MovePlayer()
 		
 		If CollidedFloor = True Then
 			If DropSpeed# < - 0.07 Then 
-				If CurrStepSFX=0 Then
-					PlaySound_Strict(StepSFX(GetStepSound(Collider), 0, Rand(0, 7)))
-				ElseIf CurrStepSFX=1
-					PlaySound_Strict(Step2SFX(Rand(0, 2)))
-				ElseIf CurrStepSFX=2
-					PlaySound_Strict(Step2SFX(Rand(3, 5)))
-				ElseIf CurrStepSFX=3
-					PlaySound_Strict(StepSFX(0, 0, Rand(0, 7)))
-				EndIf
+				PlayFootstep(1.0, 0.0)
 				PlayerSoundVolume = Max(3.0,PlayerSoundVolume)
 			EndIf
 			DropSpeed# = 0
@@ -3792,7 +3754,7 @@ Function MovePlayer()
 			EntityPick(pvt,0.3)
 			Local de.decals = CreateDecal(Rand(15,16), PickedX(), PickedY()+0.005, PickedZ(), 90, Rand(360), 0)
 			de\size = Rnd(0.03,0.08)*Min(Injuries,3.0) : EntityAlpha(de\obj, 1.0) : ScaleSprite de\obj, de\size, de\size
-			tempchn% = PlaySound_Strict (DripSFX(Rand(0,2)))
+			Local tempchn% = PlaySound_Strict (DripSFX(Rand(0,2)))
 			ChannelVolume tempchn, Rnd(0.0,0.8)*SFXVolume
 			ChannelPitch tempchn, Rand(20000,30000)
 			
@@ -3839,6 +3801,8 @@ Function MovePlayer()
 		
 		HeartBeatVolume = Max(HeartBeatVolume - FPSfactor*0.05, 0)
 	EndIf
+
+	CurrStepSFX = Null
 	
 	CatchErrors("MovePlayer")
 End Function
@@ -3931,12 +3895,12 @@ Function MouseLook(handleInput% = True)
 			
 			If KillAnim = 0 Then 
 				MoveEntity Head, 0, 0, HeadDropSpeed * FPSfactor
-				RotateEntity(Head, CurveAngle(-90.0, EntityPitch(Head), 20.0), EntityYaw(Head), EntityRoll(Head))
-				RotateEntity(Camera, CurveAngle(EntityPitch(Head) - 40.0, EntityPitch(Camera), 40.0), EntityYaw(Camera), EntityRoll(Camera))
+				RotateEntity(Head, CurveAngle(-85.0, EntityPitch(Head), 20.0), EntityYaw(Head), EntityRoll(Head))
+				RotateEntity(Camera, CurveAngle(Max(EntityPitch(Head) - 40.0, -85.0), EntityPitch(Camera), 20.0), EntityYaw(Camera), EntityRoll(Camera))
 			Else
 				MoveEntity Head, 0, 0, -HeadDropSpeed * FPSfactor
-				RotateEntity(Head, CurveAngle(90.0, EntityPitch(Head), 20.0), EntityYaw(Head), EntityRoll(Head))
-				RotateEntity(Camera, CurveAngle(EntityPitch(Head) + 40.0, EntityPitch(Camera), 40.0), EntityYaw(Camera), EntityRoll(Camera))
+				RotateEntity(Head, CurveAngle(85.0, EntityPitch(Head), 20.0), EntityYaw(Head), EntityRoll(Head))
+				RotateEntity(Camera, CurveAngle(Min(EntityPitch(Head) + 40.0, 85.0), EntityPitch(Camera), 20.0), EntityYaw(Camera), EntityRoll(Camera))
 			EndIf
 			
 			HeadDropSpeed# = HeadDropSpeed - 0.002 * FPSfactor
@@ -4034,7 +3998,7 @@ Function MouseLook(handleInput% = True)
 			Case HARD
 				lifeTime = 2 * 60 * 70
 		End Select
-		For i% = 0 To MaxItemAmount - 1
+		For i% = 0 To PlayerInventory\Size - 1
 			Local it.Items = Inventory(i)
 			If it = Null Lor it\itemtemplate\name <> "pumpkin" Lor it\state < 0 Then Continue
 			If it\state < lifeTime / 2 And it\state + FPSfactor >= lifeTime / 2 Then
@@ -4300,10 +4264,11 @@ Function DrawGUI()
 		EndIf
 	EndIf
 	
-	Local PrevInvOpen% = InvOpen, MouseSlot% = 66
+	Local PrevInvOpen% = InvOpen
 	
 	Local shouldDrawHUD%=True
 	If SelectedDoor <> Null Then
+		If SelectedItem <> Null And SelectedItem\itemtemplate\name = "musicbox" Then PauseChannel(SelectedItem\SoundChn)
 		SelectedItem = Null
 		
 		If shouldDrawHUD Then
@@ -4441,595 +4406,11 @@ Function DrawGUI()
 		EndIf
 	EndIf
 	
-	Local spacing%
-	Local PrevOtherOpen.Items
-	
-	Local OtherSize%,OtherAmount%
-	
-	Local isEmpty%
-	
-	Local isMouseOn%
-	
-	Local closedInv%
-	
 	If OtherOpen<>Null Then
-		;[Block]
-		PrevOtherOpen = OtherOpen
-		OtherSize=OtherOpen\Inventory\Size;Int(OtherOpen\state2)
-		
-		For i%=0 To OtherSize-1
-			If OtherOpen\Inventory\Items[i] <> Null Then
-				OtherAmount = OtherAmount+1
-			EndIf
-		Next
-		
-		;If OtherAmount > 0 Then
-		;	OtherOpen\state = 1.0
-		;Else
-		;	OtherOpen\state = 0.0
-		;EndIf
 		InvOpen = False
-		SelectedDoor = Null
-		Local tempX% = 0
-		
-		Local width% = 70 * HUDScale
-		Local height% = 70 * HUDScale
-		spacing% = 35 * HUDScale
-		
-		x = GraphicWidth / 2 - (width * MaxItemAmount /2 + spacing * (MaxItemAmount / 2 - 1)) / 2
-		y = GraphicHeight / 2 - (height * OtherSize /5 + height * (OtherSize / 5 - 1)) / 2;height
-		
-		ItemAmount = 0
-		For  n% = 0 To OtherSize - 1
-			isMouseOn% = False
-			If ScaledMouseX() > x And ScaledMouseX() < x + width Then
-				If ScaledMouseY() > y And ScaledMouseY() < y + height Then
-					isMouseOn = True
-				EndIf
-			EndIf
-			
-			If isMouseOn Then
-				MouseSlot = n
-				Color 255, 0, 0
-				Rect(x - 1, y - 1, width + 2, height + 2)
-			EndIf
-			
-			DrawFrame(x, y, width, height, (x Mod 64 * HUDScale), (x Mod 64 * HUDScale))
-			
-			If OtherOpen = Null Then Exit
-			
-			If OtherOpen\Inventory\Items[n] <> Null Then
-				If (SelectedItem <> OtherOpen\Inventory\Items[n] Or isMouseOn) Then DrawImage(OtherOpen\Inventory\Items[n]\invimg, x + width / 2 - 32 * HUDScale, y + height / 2 - 32 * HUDScale)
-			EndIf
-			If OtherOpen\Inventory\Items[n] <> Null And SelectedItem <> OtherOpen\Inventory\Items[n] Then
-			;drawimage(OtherOpen\Inventory\Items[n].InvIMG, x + width / 2 - 32 * HUDScale, y + height / 2 - 32 * HUDScale)
-				If isMouseOn Then
-					SetFont Font1
-					Color 0,0,0
-					Text(x + width / 2 + 1, y + height + spacing - 15 + 1, OtherOpen\Inventory\Items[n]\itemtemplate\displayname, True)
-					Color 255, 255, 255	
-					Text(x + width / 2, y + height + spacing - 15, OtherOpen\Inventory\Items[n]\itemtemplate\displayname, True)
-					If SelectedItem = Null Then
-						If MouseHit1 Then
-							SelectedItem = OtherOpen\Inventory\Items[n]
-							MouseHit1 = False
-							
-							If DoubleClick Then
-								PlayPickSound(OtherOpen\Inventory\Items[n])
-								OtherOpen = Null
-								closedInv=True
-								InvOpen = False
-								DoubleClick = False
-							EndIf
-							
-						EndIf
-					Else
-						
-					EndIf
-				EndIf
-				
-				ItemAmount=ItemAmount+1
-			Else
-				If isMouseOn And MouseHit1 Then
-					For z% = 0 To OtherSize - 1
-						If OtherOpen\Inventory\Items[z] = SelectedItem Then
-							OtherOpen\Inventory\Items[z] = Null
-							Exit
-						EndIf
-					Next
-					OtherOpen\Inventory\Items[n] = SelectedItem
-				EndIf
-				
-			EndIf					
-			
-			x=x+width + spacing
-			tempX=tempX + 1
-			If tempX = 5 Then 
-				tempX=0
-				y = y + height*2 
-				x = GraphicWidth / 2 - (width * MaxItemAmount /2 + spacing * (MaxItemAmount / 2 - 1)) / 2
-			EndIf
-		Next
-		
-		If SelectedItem <> Null Then
-			If MouseDown1 Then
-				If MouseSlot = 66 Lor SelectedItem <> PrevOtherOpen\Inventory\Items[MouseSlot] Then
-					DrawImage(SelectedItem\invimg, ScaledMouseX() - ImageWidth(SelectedItem\itemtemplate\invimg) / 2, ScaledMouseY() - ImageHeight(SelectedItem\itemtemplate\invimg) / 2)
-				EndIf
-			Else
-				If MouseSlot = 66 Then
-					DropItem(SelectedItem)
-					
-					isEmpty=True
-					If OtherOpen\itemtemplate\name = "wallet" Then
-						For z% = 0 To OtherSize - 1
-							If OtherOpen\Inventory\Items[z]<>Null
-								Local name$=OtherOpen\Inventory\Items[z]\itemtemplate\name
-								If name$<>"25ct" And name$<>"coin" And name$<>"key" And name$<>"scp860" Then
-									isEmpty=False
-									Exit
-								EndIf
-							EndIf
-						Next
-					Else
-						For z% = 0 To OtherSize - 1
-							If OtherOpen\Inventory\Items[z]<>Null
-								isEmpty = False
-								Exit
-							EndIf
-						Next
-					EndIf
-					
-					If isEmpty Then
-						Select OtherOpen\itemtemplate\name
-							Case "clipboard"
-								OtherOpen\invimg = OtherOpen\itemtemplate\invimg2
-								SetAnimTime OtherOpen\model,17.0
-							Case "wallet"
-								SetAnimTime OtherOpen\model,0.0
-						End Select
-					EndIf
-					
-					SelectedItem = Null
-					OtherOpen = Null
-					closedInv=True
-					
-					MoveMouse viewport_center_x, viewport_center_y
-				Else
-					
-					If PrevOtherOpen\Inventory\Items[MouseSlot] = Null Then
-						For z% = 0 To OtherSize - 1
-							If PrevOtherOpen\Inventory\Items[z] = SelectedItem Then
-								PrevOtherOpen\Inventory\Items[z] = Null
-								Exit
-							EndIf
-						Next
-						PrevOtherOpen\Inventory\Items[MouseSlot] = SelectedItem
-						SelectedItem = Null
-					ElseIf PrevOtherOpen\Inventory\Items[MouseSlot] <> SelectedItem
-						Msg = I_Loc\MessageItem_Cantcombine
-						MsgTimer = 70 * 5
-					EndIf
-					
-				EndIf
-				SelectedItem = Null
-			EndIf
-		EndIf
-		
-		If Fullscreen Then DrawImage CursorIMG,ScaledMouseX(),ScaledMouseY()
-		If (closedInv) And (Not InvOpen) Then 
-			OtherOpen=Null
-			UpdateMenuState()
-		EndIf
-		;[End Block]
-		
+		DrawInventory(OtherOpen\Inventory)
 	Else If InvOpen Then
-		SelectedDoor = Null
-		
-		width% = 70 * HUDScale
-		height% = 70 * HUDScale
-		spacing% = 35 * HUDScale
-		
-		x = GraphicWidth / 2 - (width * MaxItemAmount /2 + spacing * (MaxItemAmount / 2 - 1)) / 2
-		y = GraphicHeight / 2 - (height * MaxItemAmount /5 + height * (MaxItemAmount / 5 - 1)) / 2
-		
-		ItemAmount = 0
-		For  n% = 0 To MaxItemAmount - 1
-			isMouseOn% = False
-			If ScaledMouseX() > x And ScaledMouseX() < x + width Then
-				If ScaledMouseY() > y And ScaledMouseY() < y + height Then
-					isMouseOn = True
-				End If
-			EndIf
-			
-			If Inventory(n) <> Null Then
-				Color 200, 200, 200
-				If Inventory(n)\Picked = 2 Then Rect(x - 3, y - 3, width + 6, height + 6)
-			EndIf
-			
-			If isMouseOn Then
-				MouseSlot = n
-				Color 255, 0, 0
-				Rect(x - 1, y - 1, width + 2, height + 2)
-			EndIf
-			
-			Color 255, 255, 255
-			DrawFrame(x, y, width, height, (x Mod 64 * HUDScale), (x Mod 64 * HUDScale))
-			
-			If Inventory(n) <> Null Then
-				If (SelectedItem <> Inventory(n) Or isMouseOn) Then 
-					DrawImage(Inventory(n)\invimg, x + width / 2 - 32 * HUDScale, y + height / 2 - 32 * HUDScale)
-				EndIf
-			EndIf
-			
-			If Inventory(n) <> Null And SelectedItem <> Inventory(n) Then
-				;drawimage(Inventory(n).InvIMG, x + width / 2 - 32 * HUDScale, y + height / 2 - 32 * HUDScale)
-				If isMouseOn Then
-					If SelectedItem = Null Then
-						If MouseHit1 Then
-							SelectedItem = Inventory(n)
-							MouseHit1 = False
-							
-							If DoubleClick Then
-								If WearingHazmat > 0 And SelectedItem\itemtemplate\group <> "hazmat" Then
-									Msg = I_Loc\MessageItem_HazmatNouseAny
-									MsgTimer = 70*5
-									SelectedItem = Null
-									Return
-								EndIf
-								If Inventory(n)\itemtemplate\name = "scp2536-1" Then
-									If SteamActive And (Not UsedConsole) And Inventory(n)\state <> 3 Then
-										Steam_Achieve("AchvXmasGift")
-										Steam_SetStatInt("presents_opened", Steam_GetStatInt("presents_opened") + 1)
-										Steam_SetStatInt("has_opened_present", 1)
-									EndIf
-									PlaySound_Strict(LoadTempSound("SFX\Christmas\tear2536-1.ogg"))
-									If Inventory(n)\State = 3 Then
-										ScaleEntity(Inventory(n)\model, EntityScaleX(Inventory(n)\model) * 0.8, EntityScaleY(Inventory(n)\model) * 0.8, EntityScaleZ(Inventory(n)\model) * 0.8)
-										DropItem(Inventory(n))
-										InvOpen = False
-										DoubleClick = False
-									Else
-										Local refinement$
-										Select Inventory(n)\state
-											Case 1
-												refinement = "rough"
-											Case 2
-												refinement = "coarse"
-											Case 3
-												refinement = "1:1"
-											Case 4
-												refinement = "fine"
-											Case 5
-												refinement = "very fine"
-										End Select
-										Local newItem.Items = DetermineGiftItem()
-										RemoveItem(Inventory(n))
-										If refinement <> "" Then
-											Local cx# = EntityX(Collider), cy# = EntityY(Collider), cz# = EntityZ(Collider)
-											Use914(newItem, refinement, cx, cy, cz)
-											newItem = Null
-											For it.Items = Each Items
-												If cx = EntityX(it\collider) And cy = EntityY(it\collider) And cz = EntityZ(it\collider) Then
-													newItem = it
-													DebugLog(newItem\itemtemplate\name)
-													Exit
-												EndIf
-											Next
-										EndIf
-										If newItem = Null Then
-											InvOpen = False
-											DoubleClick = False
-										Else
-											Inventory(n) = newItem
-											newItem\Picked = True
-											newItem\itemtemplate\found = True
-											HideEntity(newItem\collider)
-										EndIf
-									EndIf
-								Else
-									PlayPickSound(Inventory(n))
-									InvOpen = False
-									DoubleClick = False
-								EndIf
-							EndIf
-							
-						EndIf
-						
-						If Inventory(n) <> Null Then
-							SetFont Font1
-							Color 0,0,0
-							Text(x + width / 2 + 1, y + height + spacing - 15 + 1, Inventory(n)\displayname, True)							
-							Color 255, 255, 255	
-							Text(x + width / 2, y + height + spacing - 15, Inventory(n)\displayname, True)	
-						EndIf
-					EndIf
-				EndIf
-				
-				ItemAmount=ItemAmount+1
-			Else
-				If isMouseOn And MouseHit1 Then
-					For z% = 0 To MaxItemAmount - 1
-						If Inventory(z) = SelectedItem Then
-							Inventory(z) = Null
-							Exit
-						EndIf
-					Next
-					Inventory(n) = SelectedItem
-				End If
-				
-			EndIf					
-			
-			x=x+width + spacing
-			If n = 4 Then 
-				y = y + height*2 
-				x = GraphicWidth / 2 - (width * MaxItemAmount /2 + spacing * (MaxItemAmount / 2 - 1)) / 2
-			EndIf
-		Next
-		
-		If SelectedItem <> Null Then
-			If MouseDown1 Then
-				If MouseSlot = 66 Lor SelectedItem <> Inventory(MouseSlot) Then
-					DrawImage(SelectedItem\invimg, ScaledMouseX() - ImageWidth(SelectedItem\itemtemplate\invimg) / 2, ScaledMouseY() - ImageHeight(SelectedItem\itemtemplate\invimg) / 2)
-				EndIf
-			Else
-				If MouseSlot = 66 Then
-					Select SelectedItem\itemtemplate\name
-						Case "vest","finevest","hazmatsuit","hazmatsuit2","hazmatsuit3"
-							Msg = I_Loc\MessageHelp_Remove
-							MsgTimer = 70*5
-						Case "scp1499","super1499"
-							If Wearing1499>0 Then
-								Msg = I_Loc\MessageHelp_Remove
-								MsgTimer = 70*5
-							Else
-								DropItem(SelectedItem)
-								SelectedItem = Null
-								InvOpen = False
-							EndIf
-						Default
-							DropItem(SelectedItem)
-							SelectedItem = Null
-							InvOpen = False
-					End Select
-					
-					MoveMouse viewport_center_x, viewport_center_y
-				Else
-					If Inventory(MouseSlot) = Null Then
-						For z% = 0 To MaxItemAmount - 1
-							If Inventory(z) = SelectedItem Then
-								Inventory(z) = Null
-								Exit
-							EndIf
-						Next
-						Inventory(MouseSlot) = SelectedItem
-						SelectedItem = Null
-					ElseIf Inventory(MouseSlot) <> SelectedItem
-						Local groupSelector$ = ""
-						If SelectedItem\itemtemplate\group = "paper" Lor SelectedItem\itemtemplate\group = "misc" Then groupSelector = SelectedItem\itemtemplate\name
-						Select SelectedItem\itemtemplate\name
-							Case groupSelector,"key1","key2","key3","key4","key5","key6","oldpaper","badge","oldbadge","ticket","25ct","coin","key","scp860"
-								;[Block]
-								If Inventory(MouseSlot)\itemtemplate\name = "clipboard" Then
-									;Add an item to clipboard
-									Local added.Items = Null
-									Local b$ = SelectedItem\itemtemplate\group
-									Local b2$ = SelectedItem\itemtemplate\name
-									If (b<>"misc" And b2<>"25ct" And b2<>"coin" And b2<>"key" And b2<>"scp860" And b2<>"scp714") Or (b2="playingcard" Or b2="mastercard") Then
-										For c% = 0 To Inventory(MouseSlot)\Inventory\Size-1
-											If (Inventory(MouseSlot)\Inventory\Items[c] = Null)
-												If SelectedItem <> Null Then
-													Inventory(MouseSlot)\Inventory\Items[c] = SelectedItem
-													Inventory(MouseSlot)\state = 1.0
-													SetAnimTime Inventory(MouseSlot)\model,0.0
-													Inventory(MouseSlot)\invimg = Inventory(MouseSlot)\itemtemplate\invimg
-													
-													For ri% = 0 To MaxItemAmount - 1
-														If Inventory(ri) = SelectedItem Then
-															Inventory(ri) = Null
-															PlayPickSound(SelectedItem)
-															Exit
-														EndIf
-													Next
-													added = SelectedItem
-													SelectedItem = Null : Exit
-												EndIf
-											EndIf
-										Next
-										If SelectedItem <> Null Then
-											Msg = I_Loc\MessageItem_ClipboardFull
-										Else
-											If added\itemtemplate\group = "paper" Or added\itemtemplate\name = "oldpaper" Then
-												Msg = I_Loc\MessageItem_ClipboardAddPaper
-											ElseIf added\itemtemplate\name = "badge" Lor added\itemtemplate\name = "oldbadge"
-												Msg = Format(I_Loc\MessageItem_ClipboardAddBadge, added\itemtemplate\displayname)
-											Else
-												Msg = Format(I_Loc\MessageItem_ClipboardAdd, added\itemtemplate\displayname)
-											EndIf
-											
-										EndIf
-										MsgTimer = 70 * 5
-									Else
-										Msg = I_Loc\MessageItem_Cantcombine
-										MsgTimer = 70 * 5
-									EndIf
-								ElseIf Inventory(MouseSlot)\itemtemplate\name = "wallet" Then
-									;Add an item to wallet
-									added.Items = Null
-									b$ = SelectedItem\itemtemplate\group
-									b2$ = SelectedItem\itemtemplate\name
-									If (b<>"misc" And b<>"paper" And b2<>"oldpaper") Or (b2="playingcard" Or b2="mastercard") Then
-										For c% = 0 To Inventory(MouseSlot)\Inventory\Size-1
-											If (Inventory(MouseSlot)\Inventory\Items[c] = Null)
-												If SelectedItem <> Null Then
-													Inventory(MouseSlot)\Inventory\Items[c] = SelectedItem
-													Inventory(MouseSlot)\state = 1.0
-													If b2<>"25ct" And b2<>"coin" And b2<>"key" And b2<>"scp860"
-														SetAnimTime Inventory(MouseSlot)\model,3.0
-													EndIf
-													Inventory(MouseSlot)\invimg = Inventory(MouseSlot)\itemtemplate\invimg
-													
-													For ri% = 0 To MaxItemAmount - 1
-														If Inventory(ri) = SelectedItem Then
-															Inventory(ri) = Null
-															PlayPickSound(SelectedItem)
-															Exit
-														EndIf
-													Next
-													added = SelectedItem
-													SelectedItem = Null : Exit
-												EndIf
-											EndIf
-										Next
-										If SelectedItem <> Null Then
-											Msg = I_Loc\MessageItem_WalletFull
-										Else
-											Msg = Format(I_Loc\MessageItem_WalletAdd, added\itemtemplate\displayname)
-										EndIf
-										
-										MsgTimer = 70 * 5
-									Else
-										Msg = I_Loc\MessageItem_Cantcombine
-										MsgTimer = 70 * 5
-									EndIf
-								Else
-									Msg = I_Loc\MessageItem_Cantcombine
-									MsgTimer = 70 * 5
-								EndIf
-								SelectedItem = Null
-								
-								;[End Block]
-							Case "bat"
-								;[Block]
-								Select Inventory(MouseSlot)\itemtemplate\name
-									Case "snav", "snav300", "snav310"
-										PlayPickSound(SelectedItem)
-										RemoveItem (SelectedItem)
-										SelectedItem = Null
-										Inventory(MouseSlot)\state = 100.0
-										Msg = I_Loc\MessageItem_NavBatReplace
-										MsgTimer = 70 * 5
-									Case "snavulti"
-										Msg = I_Loc\MessageItem_NavBatNoplace
-										MsgTimer = 70 * 5
-									Case "radio"
-										PlayPickSound(SelectedItem)
-										RemoveItem (SelectedItem)
-										SelectedItem = Null
-										Inventory(MouseSlot)\state = 100.0
-										Msg = I_Loc\MessageItem_RadioBatReplace
-										MsgTimer = 70 * 5
-									Case "fineradio", "veryfineradio"
-										Msg = I_Loc\MessageItem_RadioBatNoplace
-										MsgTimer = 70 * 5
-									Case "18vradio"
-										Msg = I_Loc\MessageItem_RadioBatNofit
-										MsgTimer = 70 * 5
-									Case "supernv", "nvgoggles"
-										PlayPickSound(SelectedItem)
-										RemoveItem (SelectedItem)
-										SelectedItem = Null
-										Inventory(MouseSlot)\state = 1000.0
-										Msg = I_Loc\MessageItem_NvgBatReplace
-										MsgTimer = 70 * 5
-									Case "finenvgoggles"
-										Msg = I_Loc\MessageItem_NvgBatNoplace
-										MsgTimer = 70 * 5
-									Default
-										Msg = I_Loc\MessageItem_Cantcombine
-										MsgTimer = 70 * 5	
-								End Select
-								;[End Block]
-							Case "18vbat"
-								;[Block]
-								Select Inventory(MouseSlot)\itemtemplate\name
-									Case "snav", "snav300", "snav310"
-										Msg = I_Loc\MessageItem_NavBatNofit
-										MsgTimer = 70 * 5
-									Case "snavulti"
-										Msg = I_Loc\MessageItem_NavBatNoplace
-										MsgTimer = 70 * 5
-									Case "radio"
-										Msg = I_Loc\MessageItem_RadioBatNofit
-										MsgTimer = 70 * 5
-									Case "fineradio", "veryfineradio"
-										Msg = I_Loc\MessageItem_RadioBatNoplace
-										MsgTimer = 70 * 5
-									Case "18vradio"
-										PlayPickSound(SelectedItem)
-										RemoveItem (SelectedItem)
-										SelectedItem = Null
-										Inventory(MouseSlot)\state = 100.0
-										Msg = I_Loc\MessageItem_RadioBatReplace
-										MsgTimer = 70 * 5
-									Default
-										Msg = I_Loc\MessageItem_Cantcombine
-										MsgTimer = 70 * 5
-								End Select
-								;[End Block]
-							Case "killbat"
-								;[Block]
-								Select Inventory(MouseSlot)\itemtemplate\name
-									Case "snav", "snav300", "snav310"
-										PlayPickSound(SelectedItem)
-										RemoveItem (SelectedItem)
-										SelectedItem = Null
-										Inventory(MouseSlot)\state = INFINITY
-										Msg = I_Loc\MessageItem_NavBatReplace
-										MsgTimer = 70 * 5
-									Case "snavulti"
-										Msg = I_Loc\MessageItem_NavBatNoplace
-										MsgTimer = 70 * 5
-									Case "radio"
-										PlayPickSound(SelectedItem)
-										RemoveItem (SelectedItem)
-										SelectedItem = Null
-										Inventory(MouseSlot)\state = INFINITY
-										Msg = I_Loc\MessageItem_RadioBatReplace
-										MsgTimer = 70 * 5
-									Case "fineradio", "veryfineradio"
-										Msg = I_Loc\MessageItem_RadioBatNoplace
-										MsgTimer = 70 * 5
-									Case "18vradio"
-										PlayPickSound(SelectedItem)
-										RemoveItem (SelectedItem)
-										SelectedItem = Null
-										Inventory(MouseSlot)\state = INFINITY
-										Msg = I_Loc\MessageItem_RadioBatReplace
-										MsgTimer = 70 * 5
-									Case "supernv", "nvgoggles"
-										PlayPickSound(SelectedItem)
-										RemoveItem (SelectedItem)
-										SelectedItem = Null
-										Inventory(MouseSlot)\state = INFINITY
-										Msg = I_Loc\MessageItem_NvgBatReplace
-										MsgTimer = 70 * 5
-									Case "finenvgoggles"
-										Msg = I_Loc\MessageItem_NvgBatNoplace
-										MsgTimer = 70 * 5
-									Default
-										Msg = I_Loc\MessageItem_Cantcombine
-										MsgTimer = 70 * 5	
-								End Select
-								;[End Block]
-							Default
-								;[Block]
-								Msg = I_Loc\MessageItem_Cantcombine
-								MsgTimer = 70 * 5
-								;[End Block]
-						End Select					
-					End If
-					
-				End If
-				SelectedItem = Null
-			End If
-		End If
-		
-		If Fullscreen Then DrawImage CursorIMG, ScaledMouseX(),ScaledMouseY()
-		
-		If InvOpen = False Then 
-			UpdateMenuState()
-		EndIf
+		DrawInventory(PlayerInventory)
 	Else ;invopen = False
 		
 		If SelectedItem <> Null Then
@@ -5433,8 +4814,8 @@ Function DrawGUI()
 						Else
 							it.Items = CreateItem("emptycup", 0,0,0)
 							it\Picked = True
-							For i = 0 To MaxItemAmount-1
-								If Inventory(i)=SelectedItem Then Inventory(i) = it : Exit
+							For i = 0 To PlayerInventory\Size-1
+								If Inventory(i)=SelectedItem Then SetInventory(i, it) : Exit
 							Next					
 							
 							RemoveItem(SelectedItem)						
@@ -5980,8 +5361,8 @@ Function DrawGUI()
 					
 					x = HUDEndX - ImageWidth(SelectedItem\itemtemplate\img)*0.5+20*HUDScale
 					y = HUDEndY - ImageHeight(SelectedItem\itemtemplate\img)*0.4-85*HUDScale
-					width = 287*HUDScale
-					height = 256*HUDScale
+					Local width = 287*HUDScale
+					Local height = 256*HUDScale
 					
 					Local PlayerX,PlayerZ
 					
@@ -6548,15 +5929,17 @@ Function DrawGUI()
 					; Consume all inputs if they exist.
 					KeyHit(2) : KeyHit(3) : KeyHit(4)
 
-					Local targetAngle# = MusicBoxNextKey * 120
-					If SelectedItem\State And 2 Then
-						If targetAngle > MusicBoxHandleAngle Then MusicBoxHandleAngle = MusicBoxHandleAngle + 360
-					Else
-						If targetAngle < MusicBoxHandleAngle Then targetAngle = targetAngle + 360
+					If (SelectedItem\state And (1 Or 4)) = 0 Then
+						Local targetAngle# = MusicBoxNextKey * 120
+						If SelectedItem\State And 2 Then
+							If targetAngle > MusicBoxHandleAngle Then MusicBoxHandleAngle = MusicBoxHandleAngle + 360
+						Else
+							If targetAngle < MusicBoxHandleAngle Then targetAngle = targetAngle + 360
+						EndIf
+						MusicBoxHandleAngle = CurveValue(targetAngle, MusicBoxHandleAngle, 10) Mod 360
 					EndIf
-					MusicBoxHandleAngle = CurveValue(targetAngle, MusicBoxHandleAngle, 10) Mod 360
 
-					If IsPaused() Lor (MusicBoxPitch <= 1 And (SelectedItem\state And 4) = 0) Then 
+					If IsPaused() Lor (MusicBoxPitch <= 1.0 / MusicBoxDefaultPitch And (SelectedItem\state And 4) = 0) Then 
 						PauseChannel(SelectedItem\SoundChn)
 					Else
 						ResumeChannel(SelectedItem\SoundChn)
@@ -6568,26 +5951,24 @@ Function DrawGUI()
 						EndIf
 					EndIf
 
-					Local targetPitch# = 44100
-					If (SelectedItem\state2 > 0 Lor ((SelectedItem\state And 4) <> 0)) Then
-						If (SelectedItem\state And 4) = 0 Then SelectedItem\state2 = Max(0, SelectedItem\state2 - FPSfactor / 70)
-						MusicBoxSpinProgress = (MusicBoxSpinProgress + FPSfactor / 5 * (1 - (SelectedItem\State And 2)) * (1 + 9 * (SelectedItem\State And 8))) Mod 14
-						While MusicBoxSpinProgress < 0
-							MusicBoxSpinProgress = MusicBoxSpinProgress + 14
-						Wend
-					Else
-						targetPitch = 0
-					EndIf
+					MusicBoxSpinProgress = (MusicBoxSpinProgress + FPSfactor / 5 * MusicBoxPitch * (1 - (SelectedItem\State And 2)) * Sqr(1 + (MusicBoxPitch > 1) * (MusicBoxPitch - 1))) Mod 14
+					While MusicBoxSpinProgress < 0
+						MusicBoxSpinProgress = MusicBoxSpinProgress + 14
+					Wend
 
 					If SelectedItem\state And 8 Then
-						ChannelPitch(SelectedItem\SoundChn, 100000)
+						; UpdateItems manages the pitch.
+						MusicBoxPitch = SelectedItem\state2
 					ElseIf SelectedItem\state And 4 Then
-						ChannelPitch(SelectedItem\SoundChn, targetPitch)
+						MusicBoxPitch = 1
 					Else
-						MusicBoxPitch = CurveValue(targetPitch, MusicBoxPitch, 30)
-						ChannelPitch(SelectedItem\SoundChn, Max(1, MusicBoxPitch))
+						SelectedItem\state2 = Max(0, SelectedItem\state2 - FPSfactor / 70)
+						MusicBoxPitch = CurveValue(SelectedItem\state2 > 0, MusicBoxPitch, 30)
 					EndIf
+					ChannelPitch(SelectedItem\SoundChn, Max(1, MusicBoxPitch * MusicBoxDefaultPitch))
+					; Pan and volume may be set by UpdateItems, reset.
 					ChannelPan(SelectedItem\SoundChn, 0)
+					ChannelVolume(SelectedItem\SoundChn, SFXVolume)
 
 					x = HUDEndX + 10 * HUDScale
 					y = HUDEndY + 40 * HUDScale
@@ -6732,6 +6113,455 @@ Function DrawGUI()
 	CatchErrors("DrawGUI")
 End Function
 
+Function DrawInventory(inv.Inventories)
+	SelectedDoor = Null
+
+	Local width% = 70 * HUDScale
+	Local height% = 70 * HUDScale
+	Local spacing% = 35 * HUDScale
+
+	Local columns% = Max(1, Min(5, inv\Size))
+	Local rows% = (inv\Size + columns - 1) / columns
+
+	Local x% = GraphicWidth / 2 - (width * columns + spacing * (columns - 1)) / 2
+	Local y% = GraphicHeight / 2 - (height * rows + height * (rows - 1)) / 2
+
+	Local MouseSlot% = 66
+	Local closedInv% = False
+	For  n% = 0 To inv\Size - 1
+		Local isMouseOn% = False
+		If ScaledMouseX() > x And ScaledMouseX() < x + width Then
+			If ScaledMouseY() > y And ScaledMouseY() < y + height Then
+				isMouseOn = True
+			End If
+		EndIf
+		
+		If inv\Items[n] <> Null Then
+			Color 200, 200, 200
+			If inv\Items[n]\Picked = 2 Then Rect(x - 3, y - 3, width + 6, height + 6)
+		EndIf
+		
+		If isMouseOn Then
+			MouseSlot = n
+			Color 255, 0, 0
+			Rect(x - 1, y - 1, width + 2, height + 2)
+		EndIf
+		
+		Color 255, 255, 255
+		DrawFrame(x, y, width, height, (x Mod 64 * HUDScale), (x Mod 64 * HUDScale))
+		
+		If inv\Items[n] <> Null Then
+			If (SelectedItem <> inv\Items[n] Or isMouseOn) Then 
+				DrawImage(inv\Items[n]\invimg, x + width / 2 - 32 * HUDScale, y + height / 2 - 32 * HUDScale)
+			EndIf
+		EndIf
+
+		If inv\Items[n] <> Null And SelectedItem <> inv\Items[n] Then
+			;drawimage(inv\Items[n].InvIMG, x + width / 2 - 32 * HUDScale, y + height / 2 - 32 * HUDScale)
+			If isMouseOn Then
+				If SelectedItem = Null Then
+					If MouseHit1 Then
+						SelectedItem = inv\Items[n]
+						MouseHit1 = False
+						
+						If DoubleClick Then
+							If WearingHazmat > 0 And SelectedItem\itemtemplate\group <> "hazmat" Then
+								Msg = I_Loc\MessageItem_HazmatNouseAny
+								MsgTimer = 70*5
+								SelectedItem = Null
+								Return
+							EndIf
+							If inv\Items[n]\itemtemplate\name = "scp2536-1" Then
+								If SteamActive And (Not UsedConsole) And inv\Items[n]\state <> 3 Then
+									Steam_Achieve("AchvXmasGift")
+									Steam_SetStatInt("presents_opened", Steam_GetStatInt("presents_opened") + 1)
+									Steam_SetStatInt("has_opened_present", 1)
+								EndIf
+								PlaySound_Strict(LoadTempSound("SFX\Christmas\tear2536-1.ogg"))
+								If inv\Items[n]\State = 3 Then
+									ScaleEntity(inv\Items[n]\model, EntityScaleX(inv\Items[n]\model) * 0.8, EntityScaleY(inv\Items[n]\model) * 0.8, EntityScaleZ(inv\Items[n]\model) * 0.8)
+									DropItem(inv\Items[n])
+									closedInv = True
+									DoubleClick = False
+								Else
+									Local refinement% = -1
+									Select inv\Items[n]\state
+										Case 1
+											refinement = SCP914_ROUGH
+										Case 2
+											refinement = SCP914_COARSE
+										Case 3
+											refinement = SCP914_ONE_TO_ONE
+										Case 4
+											refinement = SCP914_FINE
+										Case 5
+											refinement = SCP914_VERY_FINE
+									End Select
+									Local newItem.Items = DetermineGiftItem()
+									RemoveItem(inv\Items[n])
+									If refinement <> -1 Then
+										Local cx# = EntityX(Collider), cy# = EntityY(Collider), cz# = EntityZ(Collider)
+										Use914(newItem, refinement, cx, cy, cz)
+										newItem = Null
+										For it.Items = Each Items
+											If cx = EntityX(it\collider) And cy = EntityY(it\collider) And cz = EntityZ(it\collider) Then
+												newItem = it
+												Exit
+											EndIf
+										Next
+									EndIf
+									If newItem = Null Then
+										closedInv = True
+										DoubleClick = False
+									Else
+										inv\Items[n] = newItem
+										newItem\Picked = True
+										newItem\itemtemplate\found = True
+										HideEntity(newItem\collider)
+									EndIf
+								EndIf
+							Else
+								PlayPickSound(inv\Items[n])
+								closedInv = True
+								DoubleClick = False
+							EndIf
+						EndIf
+						
+					EndIf
+					
+					If inv\Items[n] <> Null Then
+						SetFont Font1
+						Color 0,0,0
+						Text(x + width / 2 + 1, y + height + spacing - 15 + 1, inv\Items[n]\displayname, True)							
+						Color 255, 255, 255	
+						Text(x + width / 2, y + height + spacing - 15, inv\Items[n]\displayname, True)	
+					EndIf
+				EndIf
+			EndIf
+		Else
+			If isMouseOn And MouseHit1 Then
+				For z% = 0 To inv\Size - 1
+					If inv\Items[z] = SelectedItem Then
+						inv\Items[z] = Null
+						Exit
+					EndIf
+				Next
+				inv\Items[n] = SelectedItem
+			End If
+			
+		EndIf					
+		
+		x=x+width + spacing
+		If (n+1) Mod columns = 0 Then 
+			y = y + height*2 
+			If rows * columns = inv\Size Lor n + 2 <= columns * (rows - 1) Then
+				x = GraphicWidth / 2 - (width * columns + spacing * (columns - 1)) / 2
+			Else
+				Local lastColumns% = inv\Size Mod columns
+				x = GraphicWidth / 2 - (width * lastColumns + spacing * (lastColumns - 1)) / 2
+			EndIf
+		EndIf
+	Next
+
+	If SelectedItem <> Null Then
+		If MouseDown1 Then
+			If MouseSlot = 66 Lor SelectedItem <> inv\Items[MouseSlot] Then
+				DrawImage(SelectedItem\invimg, ScaledMouseX() - ImageWidth(SelectedItem\itemtemplate\invimg) / 2, ScaledMouseY() - ImageHeight(SelectedItem\itemtemplate\invimg) / 2)
+			EndIf
+		Else
+			If MouseSlot = 66 Then
+				Select SelectedItem\itemtemplate\name
+					Case "vest","finevest","hazmatsuit","hazmatsuit2","hazmatsuit3"
+						Msg = I_Loc\MessageHelp_Remove
+						MsgTimer = 70*5
+					Case "scp1499","super1499"
+						If Wearing1499>0 Then
+							Msg = I_Loc\MessageHelp_Remove
+							MsgTimer = 70*5
+						Else
+							DropItem(SelectedItem)
+							SelectedItem = Null
+							closedInv = True
+						EndIf
+					Default
+						DropItem(SelectedItem)
+						SelectedItem = Null
+						closedInv = True
+				End Select
+
+				If OtherOpen <> Null Then
+					Local isEmpty=True
+					If OtherOpen\itemtemplate\name = "wallet" Then
+						For z% = 0 To inv\Size - 1
+							If inv\Items[z]<>Null
+								Local name$=inv\Items[z]\itemtemplate\name
+								If name$<>"25ct" And name$<>"coin" And name$<>"key" And name$<>"scp860" Then
+									isEmpty=False
+									Exit
+								EndIf
+							EndIf
+						Next
+					Else
+						For z% = 0 To inv\Size - 1
+							If inv\Items[z]<>Null
+								isEmpty = False
+								Exit
+							EndIf
+						Next
+					EndIf
+					
+					If isEmpty Then
+						Select OtherOpen\itemtemplate\name
+							Case "clipboard"
+								OtherOpen\invimg = OtherOpen\itemtemplate\invimg2
+								SetAnimTime OtherOpen\model,17.0
+							Case "wallet"
+								SetAnimTime OtherOpen\model,0.0
+						End Select
+					EndIf
+				EndIf
+				
+				MoveMouse viewport_center_x, viewport_center_y
+			Else
+				If inv\Items[MouseSlot] = Null Then
+					For z% = 0 To inv\Size - 1
+						If inv\Items[z] = SelectedItem Then
+							inv\Items[z] = Null
+							Exit
+						EndIf
+					Next
+					inv\Items[MouseSlot] = SelectedItem
+					SelectedItem = Null
+				ElseIf inv\Items[MouseSlot] <> SelectedItem
+					Local groupSelector$ = ""
+					If SelectedItem\itemtemplate\group = "paper" Lor SelectedItem\itemtemplate\group = "misc" Then groupSelector = SelectedItem\itemtemplate\name
+					Select SelectedItem\itemtemplate\name
+						Case groupSelector,"key1","key2","key3","key4","key5","key6","oldpaper","badge","oldbadge","ticket","25ct","coin","key","scp860"
+							;[Block]
+							If inv\Items[MouseSlot]\itemtemplate\name = "clipboard" Then
+								;Add an item to clipboard
+								Local added.Items = Null
+								Local b$ = SelectedItem\itemtemplate\group
+								Local b2$ = SelectedItem\itemtemplate\name
+								If (b<>"misc" And b2<>"25ct" And b2<>"coin" And b2<>"key" And b2<>"scp860" And b2<>"scp714") Or (b2="playingcard" Or b2="mastercard") Then
+									For c% = 0 To inv\Items[MouseSlot]\Inventory\Size-1
+										If (inv\Items[MouseSlot]\Inventory\Items[c] = Null)
+											If SelectedItem <> Null Then
+												inv\Items[MouseSlot]\Inventory\Items[c] = SelectedItem
+												inv\Items[MouseSlot]\state = 1.0
+												SetAnimTime inv\Items[MouseSlot]\model,0.0
+												inv\Items[MouseSlot]\invimg = inv\Items[MouseSlot]\itemtemplate\invimg
+												
+												For ri% = 0 To inv\Size - 1
+													If inv\Items[ri] = SelectedItem Then
+														inv\Items[ri] = Null
+														PlayPickSound(SelectedItem)
+														Exit
+													EndIf
+												Next
+												added = SelectedItem
+												SelectedItem = Null : Exit
+											EndIf
+										EndIf
+									Next
+									If SelectedItem <> Null Then
+										Msg = I_Loc\MessageItem_ClipboardFull
+									Else
+										If added\itemtemplate\group = "paper" Or added\itemtemplate\name = "oldpaper" Then
+											Msg = I_Loc\MessageItem_ClipboardAddPaper
+										ElseIf added\itemtemplate\name = "badge" Lor added\itemtemplate\name = "oldbadge"
+											Msg = Format(I_Loc\MessageItem_ClipboardAddBadge, added\itemtemplate\displayname)
+										Else
+											Msg = Format(I_Loc\MessageItem_ClipboardAdd, added\itemtemplate\displayname)
+										EndIf
+										
+									EndIf
+									MsgTimer = 70 * 5
+								Else
+									Msg = I_Loc\MessageItem_Cantcombine
+									MsgTimer = 70 * 5
+								EndIf
+							ElseIf inv\Items[MouseSlot]\itemtemplate\name = "wallet" Then
+								;Add an item to wallet
+								added.Items = Null
+								b$ = SelectedItem\itemtemplate\group
+								b2$ = SelectedItem\itemtemplate\name
+								If (b<>"misc" And b<>"paper" And b2<>"oldpaper") Or (b2="playingcard" Or b2="mastercard") Then
+									For c% = 0 To inv\Items[MouseSlot]\Inventory\Size-1
+										If (inv\Items[MouseSlot]\Inventory\Items[c] = Null)
+											If SelectedItem <> Null Then
+												inv\Items[MouseSlot]\Inventory\Items[c] = SelectedItem
+												inv\Items[MouseSlot]\state = 1.0
+												If b2<>"25ct" And b2<>"coin" And b2<>"key" And b2<>"scp860"
+													SetAnimTime inv\Items[MouseSlot]\model,3.0
+												EndIf
+												inv\Items[MouseSlot]\invimg = inv\Items[MouseSlot]\itemtemplate\invimg
+												
+												For ri% = 0 To inv\Size - 1
+													If inv\Items[ri] = SelectedItem Then
+														inv\Items[ri] = Null
+														PlayPickSound(SelectedItem)
+														Exit
+													EndIf
+												Next
+												added = SelectedItem
+												SelectedItem = Null : Exit
+											EndIf
+										EndIf
+									Next
+									If SelectedItem <> Null Then
+										Msg = I_Loc\MessageItem_WalletFull
+									Else
+										Msg = Format(I_Loc\MessageItem_WalletAdd, added\itemtemplate\displayname)
+									EndIf
+									
+									MsgTimer = 70 * 5
+								Else
+									Msg = I_Loc\MessageItem_Cantcombine
+									MsgTimer = 70 * 5
+								EndIf
+							Else
+								Msg = I_Loc\MessageItem_Cantcombine
+								MsgTimer = 70 * 5
+							EndIf
+							SelectedItem = Null
+							
+							;[End Block]
+						Case "bat"
+							;[Block]
+							Select inv\Items[MouseSlot]\itemtemplate\name
+								Case "snav", "snav300", "snav310"
+									PlayPickSound(SelectedItem)
+									RemoveItem (SelectedItem)
+									SelectedItem = Null
+									inv\Items[MouseSlot]\state = 100.0
+									Msg = I_Loc\MessageItem_NavBatReplace
+									MsgTimer = 70 * 5
+								Case "snavulti"
+									Msg = I_Loc\MessageItem_NavBatNoplace
+									MsgTimer = 70 * 5
+								Case "radio"
+									PlayPickSound(SelectedItem)
+									RemoveItem (SelectedItem)
+									SelectedItem = Null
+									inv\Items[MouseSlot]\state = 100.0
+									Msg = I_Loc\MessageItem_RadioBatReplace
+									MsgTimer = 70 * 5
+								Case "fineradio", "veryfineradio"
+									Msg = I_Loc\MessageItem_RadioBatNoplace
+									MsgTimer = 70 * 5
+								Case "18vradio"
+									Msg = I_Loc\MessageItem_RadioBatNofit
+									MsgTimer = 70 * 5
+								Case "supernv", "nvgoggles"
+									PlayPickSound(SelectedItem)
+									RemoveItem (SelectedItem)
+									SelectedItem = Null
+									inv\Items[MouseSlot]\state = 1000.0
+									Msg = I_Loc\MessageItem_NvgBatReplace
+									MsgTimer = 70 * 5
+								Case "finenvgoggles"
+									Msg = I_Loc\MessageItem_NvgBatNoplace
+									MsgTimer = 70 * 5
+								Default
+									Msg = I_Loc\MessageItem_Cantcombine
+									MsgTimer = 70 * 5	
+							End Select
+							;[End Block]
+						Case "18vbat"
+							;[Block]
+							Select inv\Items[MouseSlot]\itemtemplate\name
+								Case "snav", "snav300", "snav310"
+									Msg = I_Loc\MessageItem_NavBatNofit
+									MsgTimer = 70 * 5
+								Case "snavulti"
+									Msg = I_Loc\MessageItem_NavBatNoplace
+									MsgTimer = 70 * 5
+								Case "radio"
+									Msg = I_Loc\MessageItem_RadioBatNofit
+									MsgTimer = 70 * 5
+								Case "fineradio", "veryfineradio"
+									Msg = I_Loc\MessageItem_RadioBatNoplace
+									MsgTimer = 70 * 5
+								Case "18vradio"
+									PlayPickSound(SelectedItem)
+									RemoveItem (SelectedItem)
+									SelectedItem = Null
+									inv\Items[MouseSlot]\state = 100.0
+									Msg = I_Loc\MessageItem_RadioBatReplace
+									MsgTimer = 70 * 5
+								Default
+									Msg = I_Loc\MessageItem_Cantcombine
+									MsgTimer = 70 * 5
+							End Select
+							;[End Block]
+						Case "killbat"
+							;[Block]
+							Select inv\Items[MouseSlot]\itemtemplate\name
+								Case "snav", "snav300", "snav310"
+									PlayPickSound(SelectedItem)
+									RemoveItem (SelectedItem)
+									SelectedItem = Null
+									inv\Items[MouseSlot]\state = INFINITY
+									Msg = I_Loc\MessageItem_NavBatReplace
+									MsgTimer = 70 * 5
+								Case "snavulti"
+									Msg = I_Loc\MessageItem_NavBatNoplace
+									MsgTimer = 70 * 5
+								Case "radio"
+									PlayPickSound(SelectedItem)
+									RemoveItem (SelectedItem)
+									SelectedItem = Null
+									inv\Items[MouseSlot]\state = INFINITY
+									Msg = I_Loc\MessageItem_RadioBatReplace
+									MsgTimer = 70 * 5
+								Case "fineradio", "veryfineradio"
+									Msg = I_Loc\MessageItem_RadioBatNoplace
+									MsgTimer = 70 * 5
+								Case "18vradio"
+									PlayPickSound(SelectedItem)
+									RemoveItem (SelectedItem)
+									SelectedItem = Null
+									inv\Items[MouseSlot]\state = INFINITY
+									Msg = I_Loc\MessageItem_RadioBatReplace
+									MsgTimer = 70 * 5
+								Case "supernv", "nvgoggles"
+									PlayPickSound(SelectedItem)
+									RemoveItem (SelectedItem)
+									SelectedItem = Null
+									inv\Items[MouseSlot]\state = INFINITY
+									Msg = I_Loc\MessageItem_NvgBatReplace
+									MsgTimer = 70 * 5
+								Case "finenvgoggles"
+									Msg = I_Loc\MessageItem_NvgBatNoplace
+									MsgTimer = 70 * 5
+								Default
+									Msg = I_Loc\MessageItem_Cantcombine
+									MsgTimer = 70 * 5	
+							End Select
+							;[End Block]
+						Default
+							;[Block]
+							Msg = I_Loc\MessageItem_Cantcombine
+							MsgTimer = 70 * 5
+							;[End Block]
+					End Select					
+				End If
+				
+			End If
+			SelectedItem = Null
+		End If
+	End If
+	
+	If Fullscreen Then DrawImage CursorIMG, ScaledMouseX(),ScaledMouseY()
+
+	If closedInv Then
+		InvOpen = False
+		OtherOpen = Null
+		UpdateMenuState()
+	EndIf
+End Function
+
 Function CanTeleportToHalloweenRoom()
 	Select PlayerRoom\RoomTemplate\Name
 		Case "gatea", "dimension1499", "pocketdimension", "halloweenpd", "halloweenfields"
@@ -6826,7 +6656,7 @@ Function DetermineGiftItem.Items()
 
 	If SecondaryLightOn <= 0.5 Then
 		Local hasNvg% = 0, hasChargedNvg% = 0
-		For i%=0 To MaxItemAmount-1
+		For i%=0 To PlayerInventory\Size-1
 			If Inventory(i) <> Null And Inventory(i)\itemtemplate\group = "nvg" Then
 				hasNvg = 1
 				If Inventory(i)\state > 0 Then
@@ -6839,7 +6669,7 @@ Function DetermineGiftItem.Items()
 			it = CreateItem("supernv", x, y, z) : it\state = 1000
 			Return it
 		EndIf
-		If (Not hasChargedNvg) Then
+		If (Not hasChargedNvg) And (Not PlayerHasItemFromGroup("battery")) Then
 			Return CreateItem("killbat", x, y, z)
 		EndIf
 	EndIf
@@ -6881,9 +6711,9 @@ Function DetermineGiftItem.Items()
 	EndIf
 
 	If PlayerRoom\RoomTemplate\name = "room2cafeteria" Then
-		For i%=0 To MaxItemAmount-1
+		For i%=0 To PlayerInventory\Size-1
 			If Inventory(i) = Null Then
-				Inventory(i) = CreateItem("25ct", x, y, z)
+				SetInventory(i, CreateItem("25ct", x, y, z))
 				Inventory(i)\Picked = True
 				HideEntity(Inventory(i)\collider)
 			EndIf
@@ -6903,10 +6733,10 @@ Function DetermineGiftItem.Items()
 		Return CreateItem("scp420j", x, y, z)
 	EndIf
 
-	For i% = 0 To MaxItemAmount - 1
+	For i% = 0 To PlayerInventory\Size - 1
 		If Inventory(i) = Null Then Continue
 		Local g$ = Inventory(i)\itemtemplate\group
-		If (g = "nvg" Lor g = "radio" Lor g = "nav") And Inventory(i)\state = 0 Then
+		If (g = "nvg" Lor g = "radio" Lor g = "nav") And Inventory(i)\state = 0 And (Not PlayerHasItemFromGroup("battery")) Then
 			Return CreateItem("killbat", x, y, z)
 		EndIf
 	Next
@@ -7725,7 +7555,6 @@ Function DrawMenu()
 						DropSpeed = 0
 						SaveGame(SavePath + CurrSave)
 						NullGame()
-						MenuOpen = False
 						MainMenuOpen = True
 						MainMenuTab = 0
 						PrevSave = CurrSave
@@ -7738,7 +7567,6 @@ Function DrawMenu()
 			
 			If DrawButton(x, y + QuitButton*MenuScale, 390*MenuScale, 60*MenuScale, I_Loc\Menu_Quit) Then
 				NullGame()
-				MenuOpen = False
 				MainMenuOpen = True
 				MainMenuTab = 0
 				PrevSave = CurrSave
@@ -7819,44 +7647,7 @@ Function DrawMenu()
 				If (Not SelectedDifficulty\permaDeath) Then
 					If GameSaved Then
 						If DrawButton(x, y, 390*MenuScale, 60*MenuScale, I_Loc\Menu_Load) Then
-							DrawLoading(0)
-							
-							MenuOpen = False
-							LoadGameQuick(SavePath + CurrSave)
-							
-							MoveMouse viewport_center_x,viewport_center_y
-							SetFont Font1
-							HidePointer ()
-							
-							FlushKeys()
-							FlushMouse()
-							Playable=True
-							
-							UpdateRooms()
-							
-							For r.Rooms = Each Rooms
-								x = Abs(EntityX(Collider) - EntityX(r\obj))
-								Local z = Abs(EntityZ(Collider) - EntityZ(r\obj))
-								
-								If x < 12.0 And z < 12.0 Then
-									MapFound(Floor(EntityX(r\obj) / 8.0), Floor(EntityZ(r\obj) / 8.0)) = Max(MapFound(Floor(EntityX(r\obj) / 8.0), Floor(EntityZ(r\obj) / 8.0)), 1)
-									If x < 4.0 And z < 4.0 Then
-										If Abs(EntityY(Collider) - EntityY(r\obj)) < 1.5 Then PlayerRoom = r
-										MapFound(Floor(EntityX(r\obj) / 8.0), Floor(EntityZ(r\obj) / 8.0)) = 1
-									EndIf
-								End If
-							Next
-							
-							DrawLoading(100)
-							
-							DropSpeed=0
-							
-							UpdateWorld 0.0
-							
-							PrevTime = MilliSecs()
-							FPSfactor = 0
-							
-							ResetInput()
+							QuickLoadGame()
 							Return
 						EndIf
 					Else
@@ -7876,45 +7667,7 @@ Function DrawMenu()
 				y = y+104*MenuScale
 				If GameSaved And (Not SelectedDifficulty\permaDeath) Then
 					If DrawButton(x, y, 390*MenuScale, 60*MenuScale, I_Loc\Menu_Load) Then
-						DrawLoading(0)
-						
-						MenuOpen = False
-						LoadGameQuick(SavePath + CurrSave)
-						
-						MoveMouse viewport_center_x,viewport_center_y
-						SetFont Font1
-						HidePointer ()
-						
-						FlushKeys()
-						FlushMouse()
-						Playable=True
-						
-						UpdateRooms()
-						
-						For r.Rooms = Each Rooms
-							x = Abs(EntityX(Collider) - EntityX(r\obj))
-							z = Abs(EntityZ(Collider) - EntityZ(r\obj))
-							
-							If x < 12.0 And z < 12.0 Then
-								MapFound(Floor(EntityX(r\obj) / 8.0), Floor(EntityZ(r\obj) / 8.0)) = Max(MapFound(Floor(EntityX(r\obj) / 8.0), Floor(EntityZ(r\obj) / 8.0)), 1)
-								If x < 4.0 And z < 4.0 Then
-									If Abs(EntityY(Collider) - EntityY(r\obj)) < 1.5 Then PlayerRoom = r
-									MapFound(Floor(EntityX(r\obj) / 8.0), Floor(EntityZ(r\obj) / 8.0)) = 1
-								EndIf
-							End If
-						Next
-						
-						DrawLoading(100)
-						
-						DropSpeed=0
-						
-						UpdateWorld 0.0
-						
-						PrevTime = MilliSecs()
-						FPSfactor = 0
-						
-						ResetInput()
-						ExecAutoExec()
+						QuickLoadGame()
 						Return
 					EndIf
 				Else
@@ -7924,7 +7677,6 @@ Function DrawMenu()
 				EndIf
 				If DrawButton(x, y + 80*MenuScale, 390*MenuScale, 60*MenuScale, I_Loc\Menu_QuitMenu) Then
 					NullGame()
-					MenuOpen = False
 					MainMenuOpen = True
 					MainMenuTab = 0
 					PrevSave = CurrSave
@@ -8139,7 +7891,7 @@ Function LoadEntities()
 	
 	Head = CreatePivot()
 	EntityRadius Head, 0.15
-	EntityType Head, HIT_PLAYER
+	EntityType Head, HIT_DEAD
 	
 	
 	LiquidObj = LoadMesh_Strict("GFX\items\cupliquid.x") ;optimized the cups dispensed by 294
@@ -8398,7 +8150,9 @@ Function LoadEntities()
 	
 	DrawLoading(25)
 
-	InitItemTemplates()
+	FreeBodyRegions()
+	InitBodyRegions(BODY_REGIONS_DATA_PATH)
+	InitItemTemplates(ITEMS_DATA_PATH)
 	
 	DrawLoading(35)
 
@@ -8457,7 +8211,10 @@ Function LoadEntities()
 	
 	;[End Block]
 
-	InitMaterials()
+	FreeFootsteps()
+	InitFootsteps(FOOTSTEPS_DATA_PATH)
+
+	InitMaterials(MATERIALS_DATA_PATH)
 
 	tex = 0
 	If IsHalloween Then
@@ -8578,6 +8335,46 @@ Function LoadEntities()
 	CatchErrors("LoadEntities")
 End Function
 
+Function QuickLoadGame()
+	DrawLoading(0)
+	
+	LoadGame(CurrSave, True)
+	
+	MoveMouse viewport_center_x,viewport_center_y
+	SetFont Font1
+	HidePointer ()
+	
+	FlushKeys()
+	FlushMouse()
+	
+	UpdateRooms()
+	
+	For r.Rooms = Each Rooms
+		Local x# = Abs(EntityX(Collider) - EntityX(r\obj))
+		Local z# = Abs(EntityZ(Collider) - EntityZ(r\obj))
+		
+		If x < 12.0 And z < 12.0 Then
+			MapFound(Floor(EntityX(r\obj) / 8.0), Floor(EntityZ(r\obj) / 8.0)) = Max(MapFound(Floor(EntityX(r\obj) / 8.0), Floor(EntityZ(r\obj) / 8.0)), 1)
+			If x < 4.0 And z < 4.0 Then
+				If Abs(EntityY(Collider) - EntityY(r\obj)) < 1.5 Then PlayerRoom = r
+				MapFound(Floor(EntityX(r\obj) / 8.0), Floor(EntityZ(r\obj) / 8.0)) = 1
+			EndIf
+		End If
+	Next
+	
+	DrawLoading(100)
+	
+	DropSpeed=0
+	
+	UpdateWorld 0.0
+	
+	PrevTime = MilliSecs()
+	FPSfactor = 0
+	
+	ResetInput()
+	ExecAutoExec()
+End Function
+
 Function InitNewGame()
 	CatchErrors("Uncaught (InitNewGame)")
 	Local i%, de.Decals, d.Doors, it.Items, r.Rooms, sc.SecurityCams, e.Events
@@ -8607,7 +8404,7 @@ Function InitNewGame()
 	DrawLoading(70)
 	InitWayPoints(71, 9)
 	
-	DrawLoading(79)
+	DrawLoading(80)
 	
 	Curr173 = CreateNPC(NPCtype173, 0, -30.0, 0)
 	Curr106 = CreateNPC(NPCtypeOldMan, 0, -30.0, 0)
@@ -8676,18 +8473,16 @@ Function InitNewGame()
 			it\Picked = True
 			it\Dropped = -1
 			it\itemtemplate\found=True
-			Inventory(0) = it
+			SetInventory(0, it)
 			HideEntity(it\collider)
 			EntityParent(it\collider, 0)
-			ItemAmount = ItemAmount + 1
 			it = CreateItem("doc173", 1, 1, 1)
 			it\Picked = True
 			it\Dropped = -1
 			it\itemtemplate\found=True
-			Inventory(1) = it
+			SetInventory(1, it)
 			HideEntity(it\collider)
 			EntityParent(it\collider, 0)
-			ItemAmount = ItemAmount + 1
 		ElseIf (r\RoomTemplate\Name = "173" And IntroEnabled) Then
 			PositionEntity (Collider, EntityX(r\obj), 1.0, EntityZ(r\obj))
 			PlayerRoom = r
@@ -8843,12 +8638,59 @@ Function InitLoadGame()
 	CatchErrors("InitLoadGame")
 End Function
 
+Function NullGameQuick()
+	UsedConsole = False
+	If GuaranteedOmni = 2 Then UsedConsole = True Else GuaranteedOmni = False
+	If ShowMap = 2 Then UsedConsole = True Else ShowMap = False
+	
+	DebugHUD = False
+	TimeScale = 1.0
+	HideDistance = 15.0
+
+	GodMode = 0
+	NoClip = 0
+	If WireframeState Then WireFrame 0
+	WireframeState = 0
+
+	NoTarget = False
+	InfiniteStamina = False
+	IsZombie = False
+	DeafPlayer = False
+	DeafTimer = 0
+	UnableToMove = False
+	LostHands = False
+	Msg = ""
+	MsgTimer = 0
+	SelectedEnding = ""
+
+	HeartBeatVolume = 0
+
+	KillTimer = 0
+	PrevKillTimer = 0
+	FallTimer = 0
+	ExplosionTimer = 0
+
+	CameraShake = 0
+	Shake = 0
+	LightFlash = 0
+	BlurTimer = 0
+	HeadDropSpeed = 0
+
+	DropSpeed = 0
+	CurrSpeed = 0
+	RestoreSanity = True
+	Playable = True
+	MenuOpen = False
+End Function
+
 Function NullGame(playbuttonsfx%=True)
 	CatchErrors("Uncaught (NullGame)")
 	Local i%, x%, y%, lvl
 	Local itt.ItemTemplates, s.Screens, lt.LightTemplates, d.Doors, m.Materials
 	Local wp.WayPoints, twp.TempWayPoints, r.Rooms, it.Items
 	
+	NullGameQuick()
+
 	KillSounds()
 	If playbuttonsfx Then PlaySound_Strict ButtonSFX
 	
@@ -8858,11 +8700,6 @@ Function NullGame(playbuttonsfx%=True)
 	
 	If Not SpeedRunMode Then PlayTime = 0
 
-	DebugHUD = False
-	TimeScale = 1.0
-	
-	UnableToMove% = False
-	
 	QuickLoadPercent = -1
 	QuickLoad_CurrEvent = Null
 	
@@ -8870,14 +8707,9 @@ Function NullGame(playbuttonsfx%=True)
 	
 	SelectedMap = -1
 	
-	UsedConsole = False
-	
 	DoorTempID = 0
-	RoomTempID = 0
 	
 	GameSaved = 0
-	
-	HideDistance# = 15.0
 	
 	For lvl = 0 To 0
 		For x = 0 To MapWidth+1
@@ -8892,13 +8724,7 @@ Function NullGame(playbuttonsfx%=True)
 		itt\found = False
 	Next
 	
-	DropSpeed = 0
-	Shake = 0
-	CurrSpeed = 0
-	
 	DeathTimer=0
-	
-	HeartBeatVolume = 0
 	
 	StaminaEffect = 1.0
 	StaminaEffectTimer = 0
@@ -8913,22 +8739,12 @@ Function NullGame(playbuttonsfx%=True)
 		SCP1025state[i] = 0
 	Next
 	
-	SelectedEnding = ""
 	EndingTimer = 0
-	ExplosionTimer = 0
-	
-	CameraShake = 0
-	Shake = 0
-	LightFlash = 0
 	
 	user_camera_pitch = 0.0
 	mouse_y_speed_1 = 0.0
 	mouse_x_speed_1 = 0.0
 
-	GodMode = 0
-	NoClip = 0
-	WireframeState = 0
-	WireFrame 0
 	WearingGasMask = 0
 	WearingHazmat = 0
 	WearingVest = 0
@@ -8944,7 +8760,6 @@ Function NullGame(playbuttonsfx%=True)
 	
 	ForceMove = 0.0
 	ForceAngle = 0.0	
-	Playable = True
 	
 	CoffinDistance = 100
 	
@@ -8975,16 +8790,10 @@ Function NullGame(playbuttonsfx%=True)
 	
 	ShouldPlay = 0
 	
-	KillTimer = 0
-	PrevKillTimer = 0
-	FallTimer = 0
 	Stamina = 100
-	BlurTimer = 0
 	SuperMan = False
 	SuperManTimer = 0
-	LostHands = False
 	Sanity = 0
-	RestoreSanity = True
 	Crouch = False
 	CrouchState = 0.0
 	LightVolume = 0.0
@@ -8995,17 +8804,12 @@ Function NullGame(playbuttonsfx%=True)
 	RemoteDoorOn = True
 	SoundTransmission = False
 	
-	InfiniteStamina% = False
-	
-	Msg = ""
-	MsgTimer = 0
-	
 	OccupiedBodySlots = 0
 
 	SelectedItem = Null
 	
-	For i = 0 To MaxItemAmount - 1
-		Inventory(i) = Null
+	For i = 0 To PlayerInventory\Size - 1
+		SetInventory(i, Null)
 	Next
 	SelectedItem = Null
 	
@@ -9025,6 +8829,8 @@ Function NullGame(playbuttonsfx%=True)
 	Delete Each WayPoints
 	Delete Each Rooms	
 	Delete Each Inventories
+	PlayerInventory = New Inventories
+	PlayerInventory\size = 10
 	Delete Each Items
 
 	For itt.ItemTemplates = Each ItemTemplates
@@ -9094,23 +8900,11 @@ Function NullGame(playbuttonsfx%=True)
 	
 	DeleteDevilEmitters()
 	
-	LostHands = False
-
-	NoTarget% = False
-	
 	OptionsMenu% = 0
 	QuitMSG% = 0
 	AchievementsMenu% = 0
 	
 	SFXVolume# = PrevSFXVolume
-	DeafPlayer% = False
-	DeafTimer# = 0.0
-	
-	If GuaranteedOmni <> 2 Then GuaranteedOmni = False Else UsedConsole = True
-
-	If ShowMap <> 2 Then ShowMap = False Else UsedConsole = True
-
-	IsZombie% = False
 	
 	Delete Each AchievementMsg
 	CurrAchvMSGID = 0
@@ -9315,6 +9109,12 @@ Function PauseSounds()
 			PauseChannelWithSubtitles(dem\soundchn)
 		EndIf
 	Next
+
+	For it.Items = Each Items
+		If it\SoundChn <> 0 Then
+			PauseChannel(it\SoundChn)
+		EndIf
+	Next
 	
 	If AmbientSFXCHN <> 0 Then
 		PauseChannelWithSubtitles(AmbientSFXCHN)
@@ -9509,63 +9309,6 @@ Function KillSounds()
 	
 End Function
 
-Function GetStepSound(entity%)
-    Local picker%,brush%,texture%,name$
-    Local mat.Materials
-    
-    picker = LinePick(EntityX(entity),EntityY(entity),EntityZ(entity),0,-1,0)
-    If picker <> 0 Then
-        If GetEntityType(picker) <> HIT_MAP Then Return 0
-        brush = GetSurfaceBrush(GetSurface(picker,CountSurfaces(picker)))
-        If brush <> 0 Then
-            texture = GetBrushTexture(brush,3)
-            If texture <> 0 Then
-                name = StripPath(TextureName(texture))
-                If (name <> "") Then FreeTexture(texture)
-				For mat.Materials = Each Materials
-					If mat\name = name Then
-						If mat\StepSound > 0 Then
-							FreeBrush(brush)
-							Return mat\StepSound-1
-						EndIf
-						Exit
-					EndIf
-				Next                
-			EndIf
-			texture = GetBrushTexture(brush,2)
-			If texture <> 0 Then
-				name = StripPath(TextureName(texture))
-				If (name <> "") Then FreeTexture(texture)
-				For mat.Materials = Each Materials
-					If mat\name = name Then
-						If mat\StepSound > 0 Then
-							FreeBrush(brush)
-							Return mat\StepSound-1
-						EndIf
-						Exit
-					EndIf
-				Next                
-			EndIf
-			texture = GetBrushTexture(brush,1)
-			If texture <> 0 Then
-				name = StripPath(TextureName(texture))
-				If (name <> "") Then FreeTexture(texture)
-				FreeBrush(brush)
-				For mat.Materials = Each Materials
-					If mat\name = name Then
-						If mat\StepSound > 0 Then
-							Return mat\StepSound-1
-						EndIf
-						Exit
-					EndIf
-				Next                
-			EndIf
-		EndIf
-	EndIf
-    
-    Return 0
-End Function
-
 ;--------------------------------------- random -------------------------------------------------------
 
 Function f2s$(n#, count%)
@@ -9611,7 +9354,7 @@ Function AnimateNPC(n.NPCs, start#, quit#, speed#, loop=True)
 End Function
 
 Function SetNPCFrame(n.NPCs, frame#)
-	If (Abs(n\Frame-frame)<0.001) Then Return
+	If n\Frame = frame Then Return
 	
 	SetAnimTime n\obj, frame
 	
@@ -9660,8 +9403,13 @@ Function Animate2#(entity%, curr#, start%, quit%, speed#, loop=True)
 	
 End Function 
 
+Const SCP914_ROUGH% = 0
+Const SCP914_COARSE% = 1
+Const SCP914_ONE_TO_ONE% = 2
+Const SCP914_FINE% = 3
+Const SCP914_VERY_FINE% = 4
 
-Function Use914(item.Items, setting$, x#, y#, z#)
+Function Use914(item.Items, setting%, x#, y#, z#)
 	
 	RefinedItems = RefinedItems+1
 	
@@ -9669,30 +9417,30 @@ Function Use914(item.Items, setting$, x#, y#, z#)
 	Select item\itemtemplate\name
 		Case "gasmask", "supergasmask", "gasmask3"
 			Select setting
-				Case "rough", "coarse"
+				Case SCP914_ROUGH, SCP914_COARSE
 					Local d.Decals = CreateDecal(0, x, 8 * RoomScale + 0.005, z, 90, Rand(360), 0)
 					d\Size = 0.12 : ScaleSprite(d\obj, d\Size, d\Size)
 					RemoveItem(item)
-				Case "1:1"
+				Case SCP914_ONE_TO_ONE
 					PositionEntity(item\collider, x, y, z)
 					ResetEntity(item\collider)
-				Case "fine", "very fine"
+				Case SCP914_FINE, SCP914_VERY_FINE
 					it2 = CreateItem("supergasmask", x, y, z)
 					RemoveItem(item)
 			End Select
 		Case "scp1499", "super1499"
 				Select setting
-				Case "rough", "coarse"
+				Case SCP914_ROUGH, SCP914_COARSE
 					d.Decals = CreateDecal(0, x, 8 * RoomScale + 0.005, z, 90, Rand(360), 0)
 					d\Size = 0.12 : ScaleSprite(d\obj, d\Size, d\Size)
 					RemoveItem(item)
-				Case "1:1"
+				Case SCP914_ONE_TO_ONE
 					it2 = CreateItem("gasmask", x, y, z)
 					RemoveItem(item)
-				Case "fine"
+				Case SCP914_FINE
 					it2 = CreateItem("super1499", x, y, z)
 					RemoveItem(item)
-				Case "very fine"
+				Case SCP914_VERY_FINE
 					Local n.NPCs = CreateNPC(NPCtype1499,x,y,z)
 					n\State = 1
 					n\Sound = LoadSound_Strict("SFX\SCP\1499\Triggered.ogg")
@@ -9702,23 +9450,23 @@ Function Use914(item.Items, setting$, x#, y#, z#)
 			End Select
 		Case "vest", "finevest", "veryfinevest"
 			Select setting
-				Case "rough", "coarse"
+				Case SCP914_ROUGH, SCP914_COARSE
 					d.Decals = CreateDecal(0, x, 8 * RoomScale + 0.005, z, 90, Rand(360), 0)
 					d\Size = 0.12 : ScaleSprite(d\obj, d\Size, d\Size)
 					RemoveItem(item)
-				Case "1:1"
+				Case SCP914_ONE_TO_ONE
 					PositionEntity(item\collider, x, y, z)
 					ResetEntity(item\collider)
-				Case "fine"
+				Case SCP914_FINE
 					it2 = CreateItem("finevest", x, y, z)
 					RemoveItem(item)
-				Case "very fine"
+				Case SCP914_VERY_FINE
 					it2 = CreateItem("veryfinevest", x, y, z)
 					RemoveItem(item)
 			End Select
 		Case "clipboard"
 			Select setting
-				Case "rough", "coarse"
+				Case SCP914_ROUGH, SCP914_COARSE
 					d.Decals = CreateDecal(7, x, 8 * RoomScale + 0.005, z, 90, Rand(360), 0)
 					d\Size = 0.12 : ScaleSprite(d\obj, d\Size, d\Size)
 					For i% = 0 To 19
@@ -9726,41 +9474,41 @@ Function Use914(item.Items, setting$, x#, y#, z#)
 						item\Inventory\Items[i]=Null
 					Next
 					RemoveItem(item)
-				Case "1:1"
+				Case SCP914_ONE_TO_ONE
 					PositionEntity(item\collider, x, y, z)
 					ResetEntity(item\collider)
-				Case "fine"
+				Case SCP914_FINE
 					item\Inventory\Size = Max(item\Inventory\Size,15)
 					PositionEntity(item\collider, x, y, z)
 					ResetEntity(item\collider)
-				Case "very fine"
+				Case SCP914_VERY_FINE
 					item\Inventory\Size = Max(item\Inventory\Size,20)
 					PositionEntity(item\collider, x, y, z)
 					ResetEntity(item\collider)
 			End Select
 		Case "nvgoggles", "supernv", "finenvgoggles"
 			Select setting
-				Case "rough", "coarse"
+				Case SCP914_ROUGH, SCP914_COARSE
 					d.Decals = CreateDecal(0, x, 8 * RoomScale + 0.005, z, 90, Rand(360), 0)
 					d\Size = 0.12 : ScaleSprite(d\obj, d\Size, d\Size)
 					RemoveItem(item)
-				Case "1:1"
+				Case SCP914_ONE_TO_ONE
 					PositionEntity(item\collider, x, y, z)
 					ResetEntity(item\collider)
-				Case "fine"
+				Case SCP914_FINE
 					it2 = CreateItem("finenvgoggles", x, y, z)
 					RemoveItem(item)
-				Case "very fine"
+				Case SCP914_VERY_FINE
 					it2 = CreateItem("supernv", x, y, z)
 					it2\state = 1000
 					RemoveItem(item)
 			End Select
 		Case "scp148", "scp148ingot"
 			Select setting
-				Case "rough", "coarse"
+				Case SCP914_ROUGH, SCP914_COARSE
 					it2 = CreateItem("scp148ingot", x, y, z)
 					RemoveItem(item)
-				Case "1:1", "fine", "very fine"
+				Case SCP914_ONE_TO_ONE, SCP914_FINE, SCP914_VERY_FINE
 					it2 = Null
 					For it.Items = Each Items
 						If it<>item And it\collider <> 0 And it\Picked = False Then
@@ -9802,10 +9550,10 @@ Function Use914(item.Items, setting$, x#, y#, z#)
 			End Select
 		Case "hand", "hand2"
 			Select setting
-				Case "rough", "coarse"
+				Case SCP914_ROUGH, SCP914_COARSE
 					d.Decals = CreateDecal(3, x, 8 * RoomScale + 0.005, z, 90, Rand(360), 0)
 					d\Size = 0.12 : ScaleSprite(d\obj, d\Size, d\Size)
-				Case "1:1", "fine", "very fine"
+				Case SCP914_ONE_TO_ONE, SCP914_FINE, SCP914_VERY_FINE
 					If (item\itemtemplate\name = "hand")
 						it2 = CreateItem("hand2", x, y, z)
 					Else
@@ -9815,29 +9563,29 @@ Function Use914(item.Items, setting$, x#, y#, z#)
 			RemoveItem(item)
 		Case "firstaid", "firstaid2", "finefirstaid", "veryfinefirstaid"
 			Select setting
-				Case "rough", "coarse"
+				Case SCP914_ROUGH, SCP914_COARSE
 					d.Decals = CreateDecal(0, x, 8 * RoomScale + 0.005, z, 90, Rand(360), 0)
 					d\Size = 0.12 : ScaleSprite(d\obj, d\Size, d\Size)
-				Case "1:1"
+				Case SCP914_ONE_TO_ONE
 				If Rand(2)=1 Then
 					it2 = CreateItem("firstaid2", x, y, z)
 				Else
 				    it2 = CreateItem("firstaid", x, y, z)
 				EndIf
-				Case "fine"
+				Case SCP914_FINE
 					it2 = CreateItem("finefirstaid", x, y, z)
-				Case "very fine"
+				Case SCP914_VERY_FINE
 					it2 = CreateItem("veryfinefirstaid", x, y, z)
 			End Select
 			RemoveItem(item)
 		Case "key1", "key2", "key3", "key4", "key5"
 			Select setting
-				Case "rough", "coarse"
+				Case SCP914_ROUGH, SCP914_COARSE
 					d.Decals = CreateDecal(0, x, 8 * RoomScale + 0.005, z, 90, Rand(360), 0)
 					d\Size = 0.07 : ScaleSprite(d\obj, d\Size, d\Size)
-				Case "1:1"
+				Case SCP914_ONE_TO_ONE
 					it2 = CreateItem("playingcard", x, y, z)
-				Case "fine"
+				Case SCP914_FINE
 					Select item\itemtemplate\name
 						Case "key1"
 							Select SelectedDifficulty\otherFactors
@@ -9940,7 +9688,7 @@ Function Use914(item.Items, setting$, x#, y#, z#)
 									EndIf
 							End Select		
 					End Select
-				Case "very fine"
+				Case SCP914_VERY_FINE
 					CurrAchvAmount%=0
 					For a.Achievements = Each Achievements
 						CurrAchvAmount=CurrAchvAmount+a\Unlocked
@@ -9973,87 +9721,87 @@ Function Use914(item.Items, setting$, x#, y#, z#)
 			RemoveItem(item)
 		Case "key6"
 			Select setting
-				Case "rough", "coarse"
+				Case SCP914_ROUGH, SCP914_COARSE
 					d.Decals = CreateDecal(0, x, 8 * RoomScale + 0.005, z, 90, Rand(360), 0)
 					d\Size = 0.07 : ScaleSprite(d\obj, d\Size, d\Size)
-				Case "1:1"
+				Case SCP914_ONE_TO_ONE
 					If Rand(2)=1 Then
 						it2 = CreateItem("mastercard", x, y, z)
 					Else
 						it2 = CreateItem("playingcard", x, y, z)			
 					EndIf	
-				Case "fine", "very fine"
+				Case SCP914_FINE, SCP914_VERY_FINE
 					it2 = CreateItem("key6", x, y, z)
 			End Select			
 			
 			RemoveItem(item)
 		Case "playingcard", "coin", "25ct"
 			Select setting
-				Case "rough", "coarse"
+				Case SCP914_ROUGH, SCP914_COARSE
 					d.Decals = CreateDecal(0, x, 8 * RoomScale + 0.005, z, 90, Rand(360), 0)
 					d\Size = 0.07 : ScaleSprite(d\obj, d\Size, d\Size)
-				Case "1:1"
+				Case SCP914_ONE_TO_ONE
 					it2 = CreateItem("key1", x, y, z)	
-			    Case "fine", "very fine"
+			    Case SCP914_FINE, SCP914_VERY_FINE
 					it2 = CreateItem("key2", x, y, z)
 			End Select
 			RemoveItem(item)
 		Case "mastercard"
 			Select setting
-				Case "rough"
+				Case SCP914_ROUGH
 					d.Decals = CreateDecal(0, x, 8 * RoomScale + 0.005, z, 90, Rand(360), 0)
 					d\Size = 0.07 : ScaleSprite(d\obj, d\Size, d\Size)
-				Case "coarse"
+				Case SCP914_COARSE
 					it2 = CreateItem("25ct", x, y, z)
 					Local it3.Items,it4.Items,it5.Items
 					it3 = CreateItem("25ct", x, y, z)
 					it4 = CreateItem("25ct", x, y, z)
 					it5 = CreateItem("25ct", x, y, z)
-				Case "1:1"
+				Case SCP914_ONE_TO_ONE
 					it2 = CreateItem("key1", x, y, z)	
-			    Case "fine", "very fine"
+			    Case SCP914_FINE, SCP914_VERY_FINE
 					it2 = CreateItem("key2", x, y, z)
 			End Select
 			RemoveItem(item)
 		Case "snav300", "snav310", "snav", "snavulti"
 			Select setting
-				Case "rough", "coarse"
+				Case SCP914_ROUGH, SCP914_COARSE
 					it2 = CreateItem("electronics", x, y, z)
-				Case "1:1"
+				Case SCP914_ONE_TO_ONE
 					it2 = CreateItem("snav", x, y, z)
 					it2\state = 100
-				Case "fine"
+				Case SCP914_FINE
 					it2 = CreateItem("snav310", x, y, z)
 					it2\state = 100
-				Case "very fine"
+				Case SCP914_VERY_FINE
 					it2 = CreateItem("snavulti", x, y, z)
 			End Select
 			
 			RemoveItem(item)
 		Case "radio", "fineradio", "veryfineradio", "18vradio"
 			Select setting
-				Case "rough", "coarse"
+				Case SCP914_ROUGH, SCP914_COARSE
 					it2 = CreateItem("electronics", x, y, z)
-				Case "1:1"
+				Case SCP914_ONE_TO_ONE
 					it2 = CreateItem("18vradio", x, y, z)
 					it2\state = 100
-				Case "fine"
+				Case SCP914_FINE
 					it2 = CreateItem("fineradio", x, y, z)
-				Case "very fine"
+				Case SCP914_VERY_FINE
 					it2 = CreateItem("veryfineradio", x, y, z)
 			End Select
 			
 			RemoveItem(item)
 		Case "scp513"
 			Select setting
-				Case "rough", "coarse"
+				Case SCP914_ROUGH, SCP914_COARSE
 					PlaySound_Strict LoadTempSound("SFX\SCP\513\914Refine.ogg")
 					For n.npcs = Each NPCs
 						If n\npctype = NPCtype5131 Then RemoveNPC(n)
 					Next
 					d.Decals = CreateDecal(0, x, 8*RoomScale+0.010, z, 90, Rand(360), 0)
 					d\Size = 0.2 : EntityAlpha(d\obj, 0.8) : ScaleSprite(d\obj, d\Size, d\Size)
-				Case "1:1", "fine", "very fine"
+				Case SCP914_ONE_TO_ONE, SCP914_FINE, SCP914_VERY_FINE
 					it2 = CreateItem("scp513", x, y, z)
 					
 			End Select
@@ -10061,76 +9809,75 @@ Function Use914(item.Items, setting$, x#, y#, z#)
 			RemoveItem(item)
 		Case "bdc"
 			Select setting
-				Case "rough", "coarse"
+				Case SCP914_ROUGH, SCP914_COARSE
 					d.Decals = CreateDecal(21, x, 8*RoomScale+0.010, z, 90, Rand(360), 0)
 					d\Size = 0.4 : ScaleSprite(d\obj, d\Size, d\Size)
 					d.Decals = CreateDecal(22, x, 8*RoomScale+0.011, z, 90, Rand(360), 0)
 					d\Size = 0.3 : ScaleSprite(d\obj, d\Size, d\Size)
 					PlaySound_Strict LoadTempSound("SFX\Room\BD\Sad.ogg")
-				Case "1:1"
+				Case SCP914_ONE_TO_ONE
 					it2 = CreateItem("bdc", x, y, z)
 					it2\State = 1 - item\State
-				Case "fine"
+				Case SCP914_FINE
 					it2 = CreateItem("origami", x, y, z)
-				Case "very fine"
-					For e.Events = Each Events
-						If e\EventName = "914" Then e\EventState3 = 1 : Exit
-					Next
+				Case SCP914_VERY_FINE
+					Local e.Events = FindEvent("914")
+					If e <> Null Then e\EventStr = "duck"
 			End Select
 
 			RemoveItem(item)
 		Case "scp420j", "cigarette"
 			Select setting
-				Case "rough", "coarse"			
+				Case SCP914_ROUGH, SCP914_COARSE			
 					d.Decals = CreateDecal(0, x, 8*RoomScale+0.010, z, 90, Rand(360), 0)
 					d\Size = 0.2 : EntityAlpha(d\obj, 0.8) : ScaleSprite(d\obj, d\Size, d\Size)
-				Case "1:1"
+				Case SCP914_ONE_TO_ONE
 					it2 = CreateItem("cigarette", x, y, z)
-				Case "fine"
+				Case SCP914_FINE
 					it2 = CreateItem("joint", x, y, z)
-				Case "very fine"
+				Case SCP914_VERY_FINE
 					it2 = CreateItem("smellyjoint", x, y, z)
 			End Select
 			
 			RemoveItem(item)
 		Case "bat", "18vbat", "killbat"
 			Select setting
-				Case "rough", "coarse"
+				Case SCP914_ROUGH, SCP914_COARSE
 					d.Decals = CreateDecal(0, x, 8 * RoomScale + 0.010, z, 90, Rand(360), 0)
 					d\Size = 0.2 : EntityAlpha(d\obj, 0.8) : ScaleSprite(d\obj, d\Size, d\Size)
-				Case "1:1"
+				Case SCP914_ONE_TO_ONE
 					it2 = CreateItem("18vbat", x, y, z)
-				Case "fine"
+				Case SCP914_FINE
 					it2 = CreateItem("killbat", x, y, z)
-				Case "very fine"
+				Case SCP914_VERY_FINE
 					it2 = CreateItem("killbat", x, y, z)
 			End Select
 			
 			RemoveItem(item)
 		Case "eyedrops", "fineeyedrops", "supereyedrops", "redeyedrops"
 			Select setting
-				Case "rough", "coarse"
+				Case SCP914_ROUGH, SCP914_COARSE
 					d.Decals = CreateDecal(0, x, 8 * RoomScale + 0.010, z, 90, Rand(360), 0)
 					d\Size = 0.2 : EntityAlpha(d\obj, 0.8) : ScaleSprite(d\obj, d\Size, d\Size)
-				Case "1:1"
+				Case SCP914_ONE_TO_ONE
 					it2 = CreateItem("redeyedrops", x,y,z)
-				Case "fine"
+				Case SCP914_FINE
 					it2 = CreateItem("fineeyedrops", x,y,z)
-				Case "very fine"
+				Case SCP914_VERY_FINE
 					it2 = CreateItem("supereyedrops", x,y,z)
 			End Select
 			
 			RemoveItem(item)		
 		Case "hazmatsuit", "hazmatsuit2"
 			Select setting
-				Case "rough", "coarse"
+				Case SCP914_ROUGH, SCP914_COARSE
 					d.Decals = CreateDecal(0, x, 8 * RoomScale + 0.010, z, 90, Rand(360), 0)
 					d\Size = 0.2 : EntityAlpha(d\obj, 0.8) : ScaleSprite(d\obj, d\Size, d\Size)
-				Case "1:1"
+				Case SCP914_ONE_TO_ONE
 					it2 = CreateItem("hazmatsuit", x,y,z)
-				Case "fine"
+				Case SCP914_FINE
 					it2 = CreateItem("hazmatsuit2", x,y,z)
-				Case "very fine"
+				Case SCP914_VERY_FINE
 					it2 = CreateItem("hazmatsuit2", x,y,z)
 			End Select
 			
@@ -10138,37 +9885,37 @@ Function Use914(item.Items, setting$, x#, y#, z#)
 			
 		Case "syringe"
 			Select setting
-				Case "rough", "coarse"
+				Case SCP914_ROUGH, SCP914_COARSE
 					d.Decals = CreateDecal(0, x, 8 * RoomScale + 0.005, z, 90, Rand(360), 0)
 					d\Size = 0.07 : ScaleSprite(d\obj, d\Size, d\Size)
-				Case "1:1"
+				Case SCP914_ONE_TO_ONE
 					it2 = CreateItem("finefirstaid", x, y, z)	
-				Case "fine"
+				Case SCP914_FINE
 					it2 = CreateItem("finesyringe", x, y, z)
-				Case "very fine"
+				Case SCP914_VERY_FINE
 					it2 = CreateItem("veryfinesyringe", x, y, z)
 			End Select
 
 			RemoveItem(item)
 		Case "finesyringe"
 			Select setting
-				Case "rough"
+				Case SCP914_ROUGH
 					d.Decals = CreateDecal(0, x, 8 * RoomScale + 0.005, z, 90, Rand(360), 0)
 					d\Size = 0.07 : ScaleSprite(d\obj, d\Size, d\Size)
-				Case "coarse"
+				Case SCP914_COARSE
 					it2 = CreateItem("firstaid", x, y, z)
-				Case "1:1"
+				Case SCP914_ONE_TO_ONE
 					it2 = CreateItem("firstaid2", x, y, z)	
-				Case "fine", "very fine"
+				Case SCP914_FINE, SCP914_VERY_FINE
 					it2 = CreateItem("veryfinesyringe", x, y, z)
 			End Select
 
 			RemoveItem(item)
 		Case "veryfinesyringe"
 			Select setting
-				Case "rough", "coarse", "1:1", "fine"
+				Case SCP914_ROUGH, SCP914_COARSE, SCP914_ONE_TO_ONE, SCP914_FINE
 					it2 = CreateItem("electronics", x, y, z)	
-				Case "very fine"
+				Case SCP914_VERY_FINE
 					n.NPCs = CreateNPC(NPCtype008,x,y,z)
 					n\State = 2
 			End Select
@@ -10176,13 +9923,13 @@ Function Use914(item.Items, setting$, x#, y#, z#)
 			RemoveItem(item)
 		Case "scp500", "scp500death", "pill"
 			Select setting
-				Case "rough", "coarse"
+				Case SCP914_ROUGH, SCP914_COARSE
 					d.Decals = CreateDecal(0, x, 8 * RoomScale + 0.010, z, 90, Rand(360), 0)
 					d\Size = 0.2 : EntityAlpha(d\obj, 0.8) : ScaleSprite(d\obj, d\Size, d\Size)
-				Case "1:1"
+				Case SCP914_ONE_TO_ONE
 					it2 = CreateItem("pill", x, y, z)
 					RemoveItem(item)
-				Case "fine"
+				Case SCP914_FINE
 					Local no427Spawn% = False
 					For it3.Items = Each Items
 						If it3\itemtemplate\name = "scp427" Then
@@ -10196,23 +9943,23 @@ Function Use914(item.Items, setting$, x#, y#, z#)
 						it2 = CreateItem("scp500death", x, y, z)
 					EndIf
 					RemoveItem(item)
-				Case "very fine"
+				Case SCP914_VERY_FINE
 					it2 = CreateItem("scp500death", x, y, z)
 					RemoveItem(item)
 			End Select
 			
 		Case "cup"
 			Select setting
-				Case "rough", "coarse"
+				Case SCP914_ROUGH, SCP914_COARSE
 					d.Decals = CreateDecal(0, x, 8 * RoomScale + 0.010, z, 90, Rand(360), 0)
 					d\Size = 0.2 : EntityAlpha(d\obj, 0.8) : ScaleSprite(d\obj, d\Size, d\Size)
-				Case "1:1"
+				Case SCP914_ONE_TO_ONE
 					it2 = CreateCup(item\drinkName, x,y,z, 255-item\r,255-item\g,255-item\b,item\a)
 					it2\state = item\state
-				Case "fine"
+				Case SCP914_FINE
 					it2 = CreateCup(item\drinkName, x,y,z, Min(item\r*Rnd(0.9,1.1),255),Min(item\g*Rnd(0.9,1.1),255),Min(item\b*Rnd(0.9,1.1),255),item\a)
 					it2\state = item\state+1.0
-				Case "very fine"
+				Case SCP914_VERY_FINE
 					it2 = CreateCup(item\drinkName, x,y,z, Min(item\r*Rnd(0.5,1.5),255),Min(item\g*Rnd(0.5,1.5),255),Min(item\b*Rnd(0.5,1.5),255),item\a)
 					it2\state = item\state*2
 					If Rand(5)=1 Then
@@ -10224,13 +9971,13 @@ Function Use914(item.Items, setting$, x#, y#, z#)
 
 		Case "scp330"
 			Select setting
-				Case "rough"
+				Case SCP914_ROUGH
 					d.Decals = CreateDecal(22, x, 8*RoomScale+0.010, z, 90, Rand(360), 0)
 					d\Size = 0.3 : ScaleSprite(d\obj, d\Size, d\Size)
 					d.Decals = CreateDecal(22, x, 8*RoomScale+0.011, z, 90, Rand(360), 0)
 					d\Size = 0.3 : ScaleSprite(d\obj, d\Size, d\Size)
 					RemoveItem(item) : item = Null
-				Case "coarse"
+				Case SCP914_COARSE
 					PositionEntity(item\collider, x, y, z)
 					ResetEntity(item\collider)
 					item\state = -1
@@ -10238,14 +9985,14 @@ Function Use914(item.Items, setting$, x#, y#, z#)
 					SetAnimTime item\model, 9
 					d.Decals = CreateDecal(22, x, 8*RoomScale+0.010, z, 90, Rand(360), 0)
 					d\Size = 0.3 : ScaleSprite(d\obj, d\Size, d\Size)
-				Case "1:1"
+				Case SCP914_ONE_TO_ONE
 					it2 = CreateItem("bdc", x, y, z)
 					RemoveItem(item) : item = Null
-				Case "fine"
+				Case SCP914_FINE
 					; Can take 3 candies from it
 					item\state = 0
 					SetAnimTime item\model, 1
-				Case "very fine"
+				Case SCP914_VERY_FINE
 					Local flute.Items = Null, killbat.Items = Null, pumpkin.Items = Null
 					For it.Items = Each Items
 						If it<>item And it\collider <> 0 And it\Picked = False Then
@@ -10274,24 +10021,26 @@ Function Use914(item.Items, setting$, x#, y#, z#)
 
 		Case "pumpkin"
 			Select setting
-				Case "rough"
+				Case SCP914_ROUGH
 					d.Decals = CreateDecal(4, x, 8 * RoomScale + 0.010, z, 90, Rand(360), 0)
 					d\Size = 0.3 : ScaleSprite(d\obj, d\Size, d\Size)
 					RemoveItem(item)
-				Case "coarse"
+				Case SCP914_COARSE
 					it2 = CreateItem("lollipop", x, y, z)
 					RemoveItem(item)
-				Case "1:1"
+				Case SCP914_ONE_TO_ONE
 					e.Events = FindEvent("914")
-					If e\room\Objects[5] <> 0 Then FreeEntity(e\room\Objects[5])
-					e\EventState3 = -1
+					If e <> Null Then
+						If e\room\Objects[5] <> 0 Then FreeEntity(e\room\Objects[5])
+						e\EventStr = "pumpkin"
+					EndIf
 					RemoveItem(item)
-				Case "fine"
+				Case SCP914_FINE
 					SetAnimTime item\model, 2
 					item\invimg = item\itemtemplate\invimg2
 					PositionEntity(item\collider, x, y, z)
 					ResetEntity(item\collider)
-				Case "very fine"
+				Case SCP914_VERY_FINE
 					n.NPCs = CreateNPC(NPCtype173,x,y,z)
 					ChangeNPCTextureID(n, 1)
 					PlaySound2(LoadTempSound("SFX\ambient\general\ambient3.ogg"), Camera, n\Collider)
@@ -10300,64 +10049,64 @@ Function Use914(item.Items, setting$, x#, y#, z#)
 
 		Case "bone"
 			Select setting
-				Case "rough", "coarse"
+				Case SCP914_ROUGH, SCP914_COARSE
 					d.Decals = CreateDecal(21, x, 8 * RoomScale + 0.010, z, 90, Rand(360), 0)
 					d\Size = 0.1 : ScaleSprite(d\obj, d\Size, d\Size)
 					RemoveItem(item)
-				Case "1:1"
+				Case SCP914_ONE_TO_ONE
 					PositionEntity(item\collider, x, y, z)
 					ResetEntity(item\collider)
-				Case "fine", "very fine"
+				Case SCP914_FINE, SCP914_VERY_FINE
 					it2 = CreateItem("boneflute", x, y, z)
 					RemoveItem(item)
 			End Select
 
 		Case "boneflute"
 			Select setting
-				Case "rough"
+				Case SCP914_ROUGH
 					d.Decals = CreateDecal(21, x, 8 * RoomScale + 0.010, z, 90, Rand(360), 0)
 					d\Size = 0.3 : ScaleSprite(d\obj, d\Size, d\Size)
 					RemoveItem(item)
-				Case "coarse"
+				Case SCP914_COARSE
 					it2 = CreateItem("bone", x, y, z)
 					it2 = CreateItem("bone", x, y, z)
 					RemoveItem(item)
-				Case "1:1"
+				Case SCP914_ONE_TO_ONE
 					PositionEntity(item\collider, x, y, z)
 					ResetEntity(item\collider)
-				Case "fine", "very fine"
+				Case SCP914_FINE, SCP914_VERY_FINE
 					n.NPCs = CreateNPC(NPCTypeOldMan,x,8 * RoomScale,z)
 					ChangeNPCTextureID(n, 1)
 					n\State = -1
 					d.Decals = CreateDecal(0, x, 8 * RoomScale + 0.010, z, 90, Rand(360), 0)
 					d\Size = 0.05 : d\SizeChange = 0.001 : EntityAlpha(d\obj, 0.8) : UpdateDecals
 					RemoveItem(item)
-					If setting = "very fine" Then n\Speed = n\Speed * 5 : n\State = -10
+					If setting = SCP914_VERY_FINE Then n\Speed = n\Speed * 5 : n\State = -10
 			End Select
 
 		Case "scp2536-1"
 			PositionEntity(item\collider, x, y, z)
 			ResetEntity(item\collider)
 			Select setting
-				Case "rough"
+				Case SCP914_ROUGH
 					item\state = 1
-				Case "coarse"
+				Case SCP914_COARSE
 					item\state = 2
-				Case "1:1"
+				Case SCP914_ONE_TO_ONE
 					item\State = 3
-				Case "fine"
+				Case SCP914_FINE
 					item\State = 4
-				Case "very fine"
+				Case SCP914_VERY_FINE
 					item\State = 5
 			End Select
 
 		Case "musicbox"
 			Select setting
-				Case "rough"
+				Case SCP914_ROUGH
 					d.Decals = CreateDecal(0, x, 8 * RoomScale + 0.010, z, 90, Rand(360), 0)
 					d\Size = 0.3 : ScaleSprite(d\obj, d\Size, d\Size)
 					RemoveItem(item)
-				Case "coarse"
+				Case SCP914_COARSE
 					If item\state And 8 Then
 						item\state = item\state Xor 8
 					Else If item\state And 4 Then
@@ -10366,20 +10115,26 @@ Function Use914(item.Items, setting$, x#, y#, z#)
 						item\invimg = item\itemtemplate\invimg
 					Else
 						item\state = item\state Or 1
+						SetAnimTime item\model, 3
 					EndIf
 					PositionEntity(item\collider, x, y, z)
 					ResetEntity(item\collider)
-				Case "1:1"
+				Case SCP914_ONE_TO_ONE
 					item\state = item\state Xor 2
 					PositionEntity(item\collider, x, y, z)
 					ResetEntity(item\collider)
-				Case "fine"
-					item\state = item\state Or 4
+				Case SCP914_FINE
+					If item\state And 4 Then
+						item\state = item\state Or 8
+					Else
+						item\state = item\state Or 4
+					EndIf
+					item\state = item\state And (1 Xor -1)
 					PositionEntity(item\collider, x, y, z)
 					ResetEntity(item\collider)
 					item\invimg = item\itemtemplate\invimg2
-				Case "very fine"
-					item\state = item\state Or 4 Or 8
+				Case SCP914_VERY_FINE
+					item\state = (item\state Or 4 Or 8) And (1 Xor -1)
 					PositionEntity(item\collider, x, y, z)
 					ResetEntity(item\collider)
 					item\invimg = item\itemtemplate\invimg2
@@ -10388,10 +10143,10 @@ Function Use914(item.Items, setting$, x#, y#, z#)
 		Default
 			If item\itemtemplate\group = "paper" Then
 				Select setting
-					Case "rough", "coarse"
+					Case SCP914_ROUGH, SCP914_COARSE
 						d.Decals = CreateDecal(7, x, 8 * RoomScale + 0.005, z, 90, Rand(360), 0)
 						d\Size = 0.12 : ScaleSprite(d\obj, d\Size, d\Size)
-					Case "1:1"
+					Case SCP914_ONE_TO_ONE
 						Select Rand(6)
 							Case 1
 								it2 = CreateItem("doc106", x, y, z)
@@ -10406,17 +10161,17 @@ Function Use914(item.Items, setting$, x#, y#, z#)
 							Case 6
 								it2 = CreateItem("doc860", x, y, z)
 						End Select
-					Case "fine", "very fine"
+					Case SCP914_FINE, SCP914_VERY_FINE
 						it2 = CreateItem("origami", x, y, z)
 				End Select
 				
 				RemoveItem(item)
 			ElseIf item\itemtemplate\group = "candy" Then
 				Select setting
-					Case "rough", "coarse"
+					Case SCP914_ROUGH, SCP914_COARSE
 						d.Decals = CreateDecal(22, x, 8*RoomScale+0.011, z, 90, Rand(360), 0)
 						d\Size = 0.2 : ScaleSprite(d\obj, d\Size, d\Size)
-					Case "1:1"
+					Case SCP914_ONE_TO_ONE
 						Local newCandy$
 						Repeat
 							Select Rand(3)
@@ -10429,9 +10184,9 @@ Function Use914(item.Items, setting$, x#, y#, z#)
 							End Select
 						Until newCandy <> item\itemtemplate\Name
 						CreateItem(newCandy, x, y, z)
-					Case "fine"
+					Case SCP914_FINE
 						it2 = CreateItem("joint", x, y, z)
-					Case "very fine"
+					Case SCP914_VERY_FINE
 						If Rand(3) = 1 Then
 							it2 = CreateItem("scp500", x, y, z)
 						Else
@@ -10454,24 +10209,21 @@ Dim Keyboard294$(0,0,0)
 
 Function Load294()
 	Dim Keyboard294(0, 0, 0)
-	Local f% = ReadFile(DetermineModdedPath("Data\SCP-294Keyboard.ini"))
 	Local row% = -1
 	Local layer% = -1
 	Keyboard294ResetLayerOnInput = False
-	While Not Eof(f)
-		Local l$ = Trim(ReadLine(f))
-		If l <> "" And Instr(l, "#") <> 1 And Instr(l, ";") <> 1 Then
-			Local splitterPos = Instr(l, "=")
-			If splitterPos = 0 And Instr(l, "[") = 1 Then
+	Local parse.ParsingStates = ParseIniBegin(DetermineModdedPath("Data\SCP-294Keyboard.ini"), False, PARSE_MODS_NONE)
+	While ParseIniMove(parse)
+		Select parse\State
+			Case PARSE_SECTION
 				If row = -1 Then Dim Keyboard294(Keyboard294Layers, Keyboard294Width, Keyboard294Height)
-				Local section$ = Trim(Mid(l, 2, Len(l) - 2))
-				Local layerSplitterPos% = Instr(section, "_")
+				Local layerSplitterPos% = Instr(parse\Section, "_")
 				If layerSplitterPos = 0 Then
-					row = Int(section)
+					row = Int(parse\Section)
 					layer = -1
 				Else
-					row = Int(Trim(Left(section, layerSplitterPos - 1)))
-					layer = Int(Trim(Right(section, Len(section) - layerSplitterPos)))
+					row = Int(Trim(Left(parse\Section, layerSplitterPos - 1)))
+					layer = Int(Trim(Right(parse\Section, Len(parse\Section) - layerSplitterPos)))
 				EndIf
 				If row >= Keyboard294Height then
 					RuntimeErrorExt("Row " + Str(row) + " out of range.")
@@ -10479,48 +10231,45 @@ Function Load294()
 				If layer >= Keyboard294Layers then
 					RuntimeErrorExt("Layer " + Str(layer) + " out of range.")
 				EndIf
-			Else
-				If splitterPos = 0 Then Continue
-				Local key$ = Trim(Left(l, splitterPos - 1))
-				Local value$ = Trim(Right(l, Len(l) - splitterPos))
+
+			Case PARSE_KEY_VALUE
 				If row = -1 Then
-					Select key
+					Select parse\Key
 						Case "layers"
-							Keyboard294Layers = Int(value)
+							Keyboard294Layers = Int(parse\Value)
 						Case "x"
-							Keyboard294X = Int(value)
+							Keyboard294X = Int(parse\Value)
 						Case "y"
-							Keyboard294Y = Int(value)
+							Keyboard294Y = Int(parse\Value)
 						Case "width"
-							Keyboard294Width = Int(value)
+							Keyboard294Width = Int(parse\Value)
 						Case "height"
-							Keyboard294Height = Int(value)
+							Keyboard294Height = Int(parse\Value)
 						Case "tile.width"
-							Keyboard294TileWidth = Float(value)
+							Keyboard294TileWidth = Float(parse\Value)
 						Case "tile.height"
-							Keyboard294TileHeight = Float(value)
+							Keyboard294TileHeight = Float(parse\Value)
 						Case "reset layer on input"
-							Keyboard294ResetLayerOnInput = ParseINIInt(value)
+							Keyboard294ResetLayerOnInput = ParseINIInt(parse\Value)
 						Default
-							RuntimeErrorExt("Unknown key "+Chr(34)+key+Chr(34)+" in SCP-294 keyboard.")
+							RuntimeErrorExt("Unknown key "+Chr(34)+parse\Key+Chr(34)+" in SCP-294 keyboard.")
 					End Select
 				Else
-					Local column = Int(key)
+					Local column = Int(parse\Key)
 					If column >= Keyboard294Width then
 						RuntimeErrorExt("Column " + Str(column) + " out of range.")
 					EndIf
 					If layer = -1 Then
 						For i = 0 To Keyboard294Layers-1
-							Keyboard294(i, column, row) = value
+							Keyboard294(i, column, row) = parse\Value
 						Next
 					Else
-						Keyboard294(layer, column, row) = value
+						Keyboard294(layer, column, row) = parse\Value
 					EndIf
 				EndIf
-			EndIf
-		EndIf
+		End Select
 	Wend
-	CloseFile(f)
+	ParseIniEnd(parse)
 	Keyboard294ActiveLayer = 0
 End Function
 
@@ -10780,7 +10529,7 @@ Function UpdateMTF%()
 		ElseIf MTFtimer > 20000+(70*60) And MTFtimer < 25000
 			If PlayerInReachableRoom()
 				;If the player has an SCP in their inventory play special voice line.
-				For i = 0 To MaxItemAmount-1
+				For i = 0 To PlayerInventory\Size-1
 					If Inventory(i) <> Null Then
 						If Instr(Inventory(i)\itemtemplate\name, "scp") = 1 Then
 							PlayAnnouncement("SFX\Character\MTF\ThreatAnnouncPossession.ogg")
@@ -10980,6 +10729,23 @@ Function UpdateInfect()
 	Else
 		HideEntity InfectOverlay
 	EndIf
+End Function
+
+Function CompareVersions%(v1$, v2$)
+	;Return -1 if v1 < v2
+	;Return 0 if v1 = v2
+	;Return 1 if v1 > v2
+	If v1 = v2 Then Return 0
+	While Int(v1) = Int(v2)
+		If Instr(v1, ".") Then v1 = Right(v1, Len(v1) - Instr(v1, ".")) Else v1 = ""
+		If Instr(v2, ".") Then v2 = Right(v2, Len(v2) - Instr(v2, ".")) Else v2 = ""
+		If v1 = "" And v2 = "" Then Return 0
+	Wend
+	If Int(v1) > Int(v2) Then Return 1 Else Return -1
+End Function
+
+Function IsSaveVersionCompatible(version$)
+	Return CompareVersions(version, OldestSupportedVersion) >= 0 And CompareVersions(version, VersionNumber) <= 0
 End Function
 
 ;--------------------------------------- math -------------------------------------------------------
@@ -11640,7 +11406,7 @@ Function RenderWorld2()
 	Local hasBattery% = 2
 	Local power% = 0
 	If (WearingNightVision=1) Or (WearingNightVision=2)
-		For i% = 0 To MaxItemAmount - 1
+		For i% = 0 To PlayerInventory\Size - 1
 			If (Inventory(i)<>Null) Then
 				If (WearingNightVision = 1 And Inventory(i)\itemtemplate\name = "nvgoggles") Or (WearingNightVision = 2 And Inventory(i)\itemtemplate\name = "supernv") Then
 					Inventory(i)\state = Max(0, Inventory(i)\state - (FPSfactor * (0.02 * WearingNightVision)))
